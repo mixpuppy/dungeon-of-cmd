@@ -2,9 +2,9 @@
 
 CMD 빌드 로그처럼 보이는 1~4인 비동기 협동 던전 RPG입니다. 사내 PC 한 대에서 서버를 띄우고, 동료들은 브라우저로 접속해 업무 중 틈틈이 명령어 한 줄씩 입력해서 진행합니다. 게임 화면의 모든 글자는 영어로 나옵니다.
 
-- 현재 버전: **0.9.0**
+- 현재 버전: **1.0.0**
 - 상세 기획: [docs/DESIGN.md](docs/DESIGN.md)
-- 사내망 전용입니다. 인터넷에 열지 마세요. 인증은 방 코드와 브라우저에 저장되는 플레이어 토큰뿐입니다.
+- 기본은 사내망 전용입니다. 인증은 방 코드, 선택 비밀번호, 브라우저에 저장되는 플레이어 토큰뿐이므로 인터넷에 공개할 때는 아래 [외부 공개](#외부-공개-cloudflare-tunnel) 절의 주의 사항을 지키세요.
 
 ## 실행
 
@@ -26,8 +26,42 @@ npm run start          # http://localhost:8088 (PORT 환경변수로 변경)
 | `ROOM_RETENTION_DAYS` | `7` | 이 일수 동안 갱신이 없는 방(끝난 방, 버려진 방)을 자동 삭제합니다. `0`이면 끄기 |
 | `ADMIN_KEY` | (DB에 자동 생성) | 관리자 키 |
 | `BACKUP_KEEP` | `10` | `npm run backup`이 남겨 둘 최근 백업 개수 |
+| `MAX_ACTIVE_ROOMS` | `50` | 동시에 열려 있을 수 있는 방(대기 + 진행) 수. 넘으면 방 만들기가 429로 거절됩니다 |
+| `RATE_LIMIT` | (켜짐) | `off`이면 IP당 요청 제한을 끕니다. 기본 제한: 방 만들기 분당 10회, 참가·채팅 분당 30회 |
 
 개발 모드: `npm run dev` (서버 8088 + Vite 5173, 브라우저는 `http://localhost:5173`).
+
+## Docker
+
+```bash
+docker build -t dungeon-of-cmd .
+docker run -d --name dungeon -p 8088:8088 -v dungeon-data:/app/data dungeon-of-cmd
+docker logs dungeon        # Admin key / Admin URL 확인
+```
+
+- Node 22 slim 기반 멀티스테이지 빌드입니다. 컨테이너 안에서는 `PORT=8088`, `DB_FILE=/app/data/dungeon.db`이고 `/app/data`가 볼륨입니다. 볼륨을 유지하면 이미지를 새로 빌드해도 방과 명예의 전당, 관리자 키가 남습니다.
+- 환경변수는 `-e ADMIN_KEY=... -e ROOM_RETENTION_DAYS=14`처럼 넘깁니다.
+- 컨테이너 이미지에는 개발 도구가 없어 `npm run backup`을 쓸 수 없습니다. 백업은 컨테이너를 잠시 멈추고 볼륨의 `dungeon.db`를 복사하거나(`docker cp dungeon:/app/data/dungeon.db ./`), 호스트에서 소스 폴더의 `npm run backup`을 `DB_FILE`로 볼륨 경로를 가리켜 실행합니다.
+
+## 외부 공개 (Cloudflare Tunnel)
+
+사내망 밖의 동료와 하려면 포트를 열지 말고 Cloudflare Tunnel로 공개하는 것을 권장합니다.
+
+```bash
+# 1) 임시 주소로 빠르게 (계정 불필요, 주소는 매번 바뀜)
+cloudflared tunnel --url http://localhost:8088
+
+# 2) 고정 도메인 (Cloudflare 계정과 도메인 필요)
+cloudflared tunnel login
+cloudflared tunnel create dungeon
+cloudflared tunnel route dns dungeon dungeon.example.com
+cloudflared tunnel run --url http://localhost:8088 dungeon
+```
+
+- 공개 주소가 생기면 아무나 방 목록을 볼 수 있습니다. 모르는 사람에게 보이면 안 되는 방은 **비공개**와 **비밀번호**를 함께 쓰세요.
+- 가능하면 Cloudflare Zero Trust의 Access 정책(이메일 OTP 등)으로 접속자를 제한하세요.
+- `ADMIN_KEY`는 길고 무작위인 값을 쓰고, `Admin URL`은 남에게 보내지 마세요.
+- 서버는 IP당 요청 제한과 `MAX_ACTIVE_ROOMS` 상한이 기본으로 켜져 있습니다. 터널 뒤에서는 모든 요청이 같은 IP로 보일 수 있으니, 접속자가 많아 429가 잦으면 `RATE_LIMIT=off`로 끄고 Cloudflare 쪽 제한을 쓰세요.
 
 ## 운영 절차
 
@@ -176,6 +210,21 @@ GET    /api/events                         (공개) 초기 화면용 전체 공�
 - `Esc`×2 보스 키를 누르면 채팅 입력창과 채팅 내용이 모두 페이지에서 제거됩니다.
 
 API: `POST /api/rooms/:code/chat` (헤더 `x-player-token`, 본문 `{ "text": "..." }`, 비어 있으면 400). 실시간 전달은 방 SSE의 `chat` 이벤트, 강퇴 알림은 `kicked` 이벤트(`{ "type": "kicked", "playerId": "..." }`)입니다.
+
+## v1.0 변경점
+
+- **교대 근무(중도 합류)**: 진행 중인 협동 방에 빈자리(남은 인원 < 정원)가 있으면 초기 화면 목록에 `[합류]` 버튼이 뜹니다.
+  - 나간 사람이 있으면 **가장 먼저 나간 사람의 자리**를 이어받습니다. 직업, 장비, 유물, 스킬 강화, 골드가 그대로이고 HP가 절반보다 낮으면 절반으로 채워집니다. 로그: `@newbie took over the shift for @old!`
+  - 나간 사람 없이 정원이 남았으면(예: 3인 방을 2명이 시작) 새 영웅으로 들어갑니다. 직업은 `cls`로 정하거나, 안 정하면 파티에 없는 직업이 자동으로 골라집니다. 다음 전투부터 늘어난 인원 기준으로 적이 강해집니다.
+  - 이번 턴에 이미 제출한 사람의 행동은 그대로 유지됩니다. 솔로 규칙으로 바뀌어 있던 방은 다시 협동 규칙(제한시간)으로 돌아갑니다.
+- **비공개 방 / 비밀번호**: 방 만들기에 `비공개(목록 숨김)`와 `비밀번호(선택, 최대 20자)`가 생겼습니다. 비공개 방은 목록에 안 보이고 코드로만 들어갑니다(관리자에게는 `[비공개]` 배지로 보임). 비밀번호는 해시로만 저장하며, 틀리면 403입니다. 비밀번호 방은 목록에 🔒가 붙고 `[참가]`를 누르면 그 줄에 비밀번호 입력칸이 열립니다. 명령어: `join <코드> <이름> <비밀번호>`.
+- **스팸 방지**: IP당 분당 요청 제한(방 만들기 10, 참가·채팅 30)과 `MAX_ACTIVE_ROOMS`(기본 50).
+- **배포**: `Dockerfile`, `.dockerignore`, Cloudflare Tunnel 안내.
+- **반응형**: 800px 분할 창과 480px 모바일 폭에서 헤더, 초기 화면, 그림 전투, 보상 카드, 상점, 가방이 잘리지 않게 정리했습니다.
+- **E2E 테스트**: `test/e2e.test.ts`가 실제 서버로 비공개·비밀번호 방, 전투→보상→상점→지도 이동, 교대 근무, 채팅과 관리자 기능, 명예의 전당, 요청 제한을 검증합니다.
+- **기획서**: `docs/DESIGN.md`를 v1.0 구현 기준으로 갱신했습니다.
+
+API 추가: `POST /api/rooms` 본문에 `isPrivate`, `passcode`. `POST /api/rooms/:code/join` 본문에 `passcode`, `cls`(교대 합류 때 원하는 직업), 응답에 `shift: "takeover" | "new"`. `GET /api/rooms` 항목에 `joinable`, `locked`, `isPrivate`(관리자 키를 보내면 비공개 방도 포함).
 
 ## v0.9 변경점
 

@@ -13,11 +13,25 @@ export interface CreateRoomReq {
   timeout?: TimeoutPolicy;
   businessHours?: boolean;
   name?: string;
+  /** hidden from the public room list (join by code) */
+  isPrivate?: boolean;
+  /** optional join password, max 20 chars (stored hashed) */
+  passcode?: string;
+}
+
+/** POST /api/rooms/:code/join body */
+export interface JoinReq {
+  nickname: string;
+  passcode?: string;
+  /** shift join into a running run without a free seat to take over: wanted class */
+  cls?: ClassId;
 }
 export interface JoinRes {
   code: string;
   token: string;
   playerId: string;
+  /** running run joined mid-way: took over a seat, or added a new hero */
+  shift?: 'takeover' | 'new';
 }
 
 export interface LobbyReq {
@@ -111,6 +125,12 @@ export interface RoomListItem {
   floor: number | null;
   createdAt: number;
   solo: boolean;
+  /** a running co-op run with a free seat (shift join) */
+  joinable: boolean;
+  /** join needs a passcode */
+  locked: boolean;
+  /** hidden from the public list (only admins see it) */
+  isPrivate: boolean;
 }
 
 export interface HallEntry {

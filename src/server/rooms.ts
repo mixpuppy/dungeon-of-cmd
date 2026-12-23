@@ -6,7 +6,10 @@ import {
   createRun,
   fillDefaults,
   isInstant,
+  joinRun,
   leaveRun,
+  pickShiftClass,
+  shiftSeat,
   log,
   pendingPlayers,
   resolvePhase,
@@ -17,7 +20,7 @@ import {
   type RunState,
   type Submission,
 } from '../engine';
-import type { ChatMsg, CreateRoomReq, HallEntry, IdlePolicy, JoinRes, LobbyReq, Notice, RoomListItem, RoomStatus, RoomView, SpectatorView, TimeoutPolicy } from '../shared/api';
+import type { ChatMsg, CreateRoomReq, HallEntry, IdlePolicy, JoinReq, JoinRes, LobbyReq, Notice, RoomListItem, RoomStatus, RoomView, SpectatorView, TimeoutPolicy } from '../shared/api';
 import type { DB } from './db';
 import { computeDeadline, normalizeTimeout } from './time';
 
@@ -47,6 +50,8 @@ interface RoomRow {
   phase_started_at: number | null;
   deadline_at: number | null;
   created_at: number;
+  is_private?: number;
+  passcode_hash?: string | null;
 }
 interface PlayerRow {
   id: string;
@@ -83,7 +88,32 @@ export function retentionDays(env: string | undefined = process.env.ROOM_RETENTI
   return Number.isFinite(n) ? n : 7;
 }
 
+/** Max lobby + running rooms at once: MAX_ACTIVE_ROOMS, default 50. */
+export function maxActiveRooms(env: string | undefined = process.env.MAX_ACTIVE_ROOMS): number {
+  const n = Math.floor(Number(env));
+  return Number.isFinite(n) && n > 0 ? n : 50;
+}
+
+export const PASSCODE_MAX = 20;
+
+/** Room passcode -> "salt:scrypt-hash" (never stored in plain text). */
+export function hashPasscode(code: string): string {
+  const salt = crypto.randomBytes(12).toString('base64url');
+  return `${salt}:${crypto.scryptSync(code, salt, 32).toString('base64url')}`;
+}
+
+export function checkPasscode(stored: string, given: string): boolean {
+  const [salt, hash] = stored.split(':');
+  if (!salt || !hash) return false;
+  const a = Buffer.from(hash, 'base64url');
+  const b = crypto.scryptSync(String(given ?? ''), salt, 32);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 export class RoomService {
+  /** creation refuses new rooms past this many lobby + running rooms */
+  maxActiveRooms = maxActiveRooms();
+
   /** recent admin notices per room (memory only) */
   private notices = new Map<string, Notice[]>();
   private noticeSeq = 0;
@@ -144,6 +174,10 @@ export class RoomService {
     const difficulty = DIFFS.includes(req.difficulty as Difficulty) ? (req.difficulty as Difficulty) : 'NORMAL';
     const timeout: TimeoutPolicy = normalizeTimeout(req.timeout);
     const roomName = cleanRoomName(req.name) || `${name}'s dungeon`;
+    const passcode = String(req.passcode ?? '').trim();
+    if (passcode.length > PASSCODE_MAX) throw new HttpError(400, `Passcode must be at most ${PASSCODE_MAX} characters.`);
+    const open = (this.db.prepare("SELECT COUNT(*) AS n FROM rooms WHERE status IN ('lobby', 'running')").get() as { n: number }).n;
+    if (open >= this.maxActiveRooms) throw new HttpError(429, 'Too many active rooms right now. Try again later.');
     const code = this.newCode();
     const seed = crypto.randomBytes(4).readUInt32BE(0);
     const t = this.now();
@@ -154,6 +188,9 @@ export class RoomService {
            VALUES (?, ?, '', ?, ?, ?, ?, ?, 'lobby', ?, ?, 0, ?, ?)`,
         )
         .run(code, roomName, solo ? 1 : 0, maxPlayers, difficulty, timeout, req.businessHours === false ? 0 : 1, seed, 1000 + (seed % 9000), t, t);
+      if (req.isPrivate || passcode) {
+        this.db.prepare('UPDATE rooms SET is_private = ?, passcode_hash = ? WHERE code = ?').run(req.isPrivate ? 1 : 0, passcode ? hashPasscode(passcode) : null, code);
+      }
       const res = this.addPlayer(code, name, 0);
       this.db.prepare('UPDATE rooms SET host_id = ? WHERE code = ?').run(res.playerId, code);
       return res;
@@ -161,8 +198,10 @@ export class RoomService {
     return tx();
   }
 
-  joinRoom(code: string, nickname: string): JoinRes {
+  joinRoom(code: string, nickname: string, opts: Omit<JoinReq, 'nickname'> = {}): JoinRes {
     const room = this.room(code);
+    if (room.passcode_hash && !checkPasscode(room.passcode_hash, String(opts.passcode ?? ''))) throw new HttpError(403, 'Wrong passcode for this room.');
+    if (room.status === 'running' && !room.solo) return this.joinShift(room, nickname, opts.cls);
     if (room.status !== 'lobby') throw new HttpError(409, 'This run has already started.');
     const ps = this.players(room.code);
     if (ps.length >= room.max_players) throw new HttpError(409, 'The room is full.');
@@ -171,6 +210,49 @@ export class RoomService {
     const slot = [0, 1, 2, 3].find((i) => !ps.some((p) => p.slot === i))!;
     const res = this.addPlayer(room.code, name, slot);
     this.touch(room.code);
+    return res;
+  }
+
+  /**
+   * Shift change: join a running co-op run. Takes over the seat of the hero who left first,
+   * or adds a new hero while the party is under its size.
+   */
+  private joinShift(room: RoomRow, nickname: string, want?: ClassId): JoinRes {
+    const tx = this.db.transaction((): JoinRes => {
+      const fresh = this.room(room.code);
+      if (fresh.status !== 'running') throw new HttpError(409, 'This run is over.');
+      const state = this.loadState(fresh);
+      if (state.phase === 'result') throw new HttpError(409, 'This run is over.');
+      const active = state.players.filter((p) => !p.left);
+      if (active.length >= fresh.max_players) throw new HttpError(409, 'The room is full.');
+      const name = cleanName(nickname);
+      if (active.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new HttpError(409, `The name "${name}" is taken in this room.`);
+      if (want !== undefined && !CLASS_IDS.includes(want)) throw new HttpError(400, 'Class must be tank, dealer, healer or debuffer.');
+      const seat = shiftSeat(state);
+      const token = crypto.randomBytes(18).toString('base64url');
+      const t = this.now();
+      let id: string;
+      let next: RunState;
+      if (seat) {
+        id = seat.id;
+        this.db.prepare('UPDATE players SET token = ?, name = ?, ready = 1, idle = ?, last_seen_at = ? WHERE id = ?').run(token, name, 'def', t, id);
+        next = joinRun(state, { id, name, cls: seat.cls }, seat.id);
+      } else {
+        id = 'p' + crypto.randomBytes(4).toString('hex');
+        const cls = pickShiftClass(state, want ?? null);
+        const slot = Math.max(-1, ...this.players(fresh.code).map((p) => p.slot)) + 1;
+        this.db
+          .prepare('INSERT INTO players (id, room_code, token, name, cls, slot, ready, idle, joined_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
+          .run(id, fresh.code, token, name, cls, slot, 'def', t, t);
+        next = joinRun(state, { id, name, cls });
+      }
+      // Back to co-op rules: start a timer if the run had fallen back to solo rules.
+      const deadline = fresh.deadline_at ?? (next.phase !== 'result' ? computeDeadline(t, fresh.timeout, !!fresh.business_hours) : null);
+      this.db.prepare('UPDATE rooms SET state_json = ?, deadline_at = ?, updated_at = ? WHERE code = ?').run(JSON.stringify(next), deadline, t, fresh.code);
+      return { code: fresh.code, token, playerId: id, shift: seat ? 'takeover' : 'new' };
+    });
+    const res = tx();
+    this.notify(res.code);
     return res;
   }
 
@@ -550,9 +632,12 @@ export class RoomService {
   // ------------------------------------------------------------ listing
 
   /** Open rooms (lobby + running), newest first. */
-  list(limit = 50): RoomListItem[] {
+  /** Open rooms. Private rooms only show up for admins (`includePrivate`). */
+  list(limit = 50, includePrivate = false): RoomListItem[] {
     const rows = this.db
-      .prepare("SELECT * FROM rooms WHERE status IN ('lobby', 'running') ORDER BY created_at DESC, rowid DESC LIMIT ?")
+      .prepare(
+        `SELECT * FROM rooms WHERE status IN ('lobby', 'running') ${includePrivate ? '' : 'AND is_private = 0'} ORDER BY created_at DESC, rowid DESC LIMIT ?`,
+      )
       .all(limit) as RoomRow[];
     return rows.map((room) => {
       const ps = this.players(room.code);
@@ -572,6 +657,9 @@ export class RoomService {
         floor: state && room.status === 'running' ? state.zone : null,
         createdAt: room.created_at,
         solo: !!room.solo,
+        joinable: room.status === 'running' && !room.solo && !!state && state.phase !== 'result' && active < room.max_players,
+        locked: !!room.passcode_hash,
+        isPrivate: !!room.is_private,
       };
     });
   }

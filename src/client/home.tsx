@@ -16,6 +16,8 @@ export interface CreateForm {
   difficulty: Difficulty;
   timeout: TimeoutPolicy;
   businessHours: boolean;
+  isPrivate: boolean;
+  passcode: string;
 }
 
 export function timeoutLabel(t: TimeoutPolicy): string {
@@ -28,9 +30,11 @@ export function HomeScreen(props: {
   urlCode: string | null;
   onLang: (l: Lang) => void;
   onCreate: (f: CreateForm) => Promise<void>;
-  onJoin: (code: string, nickname: string) => Promise<void>;
+  onJoin: (code: string, nickname: string, passcode?: string) => Promise<void>;
   onResume: (code: string, token: string) => void;
   bossPreset: BossPreset;
+  /** verified admin key: the room list also shows private rooms */
+  adminKey?: string | null;
   onBossPreset: (p: BossPreset) => void;
   /** admin only: present when this browser holds a verified admin key */
   admin?: {
@@ -48,6 +52,12 @@ export function HomeScreen(props: {
     return t && TIMEOUT_POLICIES.includes(t) ? t : '1h';
   });
   const [biz, setBiz] = useState(store('cmd.form.biz') !== 'off');
+  const [priv, setPriv] = useState(false);
+  const [pass, setPass] = useState('');
+  const [joinPass, setJoinPass] = useState('');
+  /** room code whose passcode box is open in the list */
+  const [passFor, setPassFor] = useState<string | null>(null);
+  const [rowPass, setRowPass] = useState('');
   const [rooms, setRooms] = useState<RoomListItem[] | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -64,11 +74,11 @@ export function HomeScreen(props: {
 
   const refresh = useCallback(async () => {
     try {
-      setRooms(await api.rooms());
+      setRooms(await api.rooms(props.adminKey));
     } catch (e) {
       setNotice((e as Error).message);
     }
-  }, []);
+  }, [props.adminKey]);
 
   useEffect(() => {
     refresh();
@@ -104,11 +114,20 @@ export function HomeScreen(props: {
     store('cmd.form.diff', difficulty);
     store('cmd.form.timeout', timeout);
     store('cmd.form.biz', biz ? 'on' : 'off');
-    run(() => props.onCreate({ nickname: nick.trim(), name: name.trim(), players, difficulty, timeout, businessHours: biz }));
+    run(() => props.onCreate({ nickname: nick.trim(), name: name.trim(), players, difficulty, timeout, businessHours: biz, isPrivate: priv, passcode: pass.trim() }));
   };
-  const join = (c: string) => {
+  const join = (c: string, passcode?: string) => {
     if (needNick()) return;
-    run(() => props.onJoin(c.toUpperCase(), nick.trim()));
+    run(() => props.onJoin(c.toUpperCase(), nick.trim(), passcode?.trim() || undefined));
+  };
+  /** List button: locked rooms ask for the passcode in the row first. */
+  const joinRow = (r: RoomListItem) => {
+    if (r.locked && passFor !== r.code) {
+      setPassFor(r.code);
+      setRowPass('');
+      return;
+    }
+    join(r.code, r.locked ? rowPass : undefined);
   };
 
   return (
@@ -179,6 +198,15 @@ export function HomeScreen(props: {
           ) : (
             <div class="row desc dim">{ui('soloNoTimer')}</div>
           )}
+          <label class="row check">
+            <span class="lbl" />
+            <input type="checkbox" class="priv-check" checked={priv} onChange={(e) => setPriv((e.target as HTMLInputElement).checked)} />
+            <span>{ui('privateRoom')}</span>
+          </label>
+          <label class="row">
+            <span class="lbl">{ui('passcode')}</span>
+            <input class="field pass-field" type="password" value={pass} maxLength={20} placeholder={ui('passcodePh')} autocomplete="new-password" onInput={(e) => setPass((e.target as HTMLInputElement).value)} />
+          </label>
           <div class="row">
             <span class="lbl" />
             <button class="act primary" disabled={busy} onClick={create}>
@@ -188,7 +216,8 @@ export function HomeScreen(props: {
           <div class="row joincode">
             <span class="lbl">{ui('joinCode')}</span>
             <input class="field code" value={code} maxLength={8} placeholder={ui('codePh')} onInput={(e) => setCode((e.target as HTMLInputElement).value.toUpperCase())} />
-            <button class="act" disabled={busy || code.trim().length < 4} onClick={() => join(code.trim())}>
+            <input class="field code join-pass" type="password" value={joinPass} maxLength={20} placeholder={ui('passcode')} autocomplete="off" onInput={(e) => setJoinPass((e.target as HTMLInputElement).value)} />
+            <button class="act" disabled={busy || code.trim().length < 4} onClick={() => join(code.trim(), joinPass)}>
               {ui('join')}
             </button>
           </div>
@@ -263,11 +292,18 @@ export function HomeScreen(props: {
                 {rooms.map((r) => {
                   const tok = tokens[r.code];
                   const open = r.status === 'lobby' && !r.solo && r.activePlayers < r.maxPlayers;
+                  const shift = r.joinable && !tok;
                   return (
                     <tr key={r.code} class={tok ? 'mine' : ''}>
                       <td class="nm" title={`${ui('host')}: ${r.hostNickname}`}>
+                        {r.locked && (
+                          <span class="lock-badge" title={ui('lockTitle')}>
+                            {'\u{1F512}'}{' '}
+                          </span>
+                        )}
                         {r.name}
                         {r.solo && <span class="dim"> ({ui('soloTag')})</span>}
+                        {r.isPrivate && <span class="priv-badge"> [{ui('privTag')}]</span>}
                       </td>
                       <td class="mono">{r.code}</td>
                       <td>{r.difficulty}</td>
@@ -284,9 +320,37 @@ export function HomeScreen(props: {
                           <button class="act armed" onClick={() => props.onResume(r.code, tok)}>
                             {ui('resume')}
                           </button>
+                        ) : passFor === r.code ? (
+                          <span class="row-pass">
+                            <input
+                              class="field code"
+                              type="password"
+                              value={rowPass}
+                              maxLength={20}
+                              placeholder={ui('passcodeAsk', { code: r.code })}
+                              autoFocus
+                              onInput={(e) => setRowPass((e.target as HTMLInputElement).value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.stopPropagation();
+                                  joinRow(r);
+                                }
+                              }}
+                            />
+                            <button class="act" disabled={busy || !rowPass} onClick={() => joinRow(r)}>
+                              {ui('passcodeGo')}
+                            </button>
+                            <button class="act" onClick={() => setPassFor(null)}>
+                              {ui('cancel')}
+                            </button>
+                          </span>
                         ) : open ? (
-                          <button class="act" disabled={busy} onClick={() => join(r.code)}>
+                          <button class="act" disabled={busy} onClick={() => joinRow(r)}>
                             {ui('join')}
+                          </button>
+                        ) : shift ? (
+                          <button class="act shift-btn" disabled={busy} onClick={() => joinRow(r)}>
+                            [{ui('joinShift')}]
                           </button>
                         ) : (
                           <span class="dim">{r.status === 'lobby' ? ui('full') : ui('inProgress')}</span>

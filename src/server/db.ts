@@ -80,5 +80,9 @@ export function openDb(file: string): DB {
       created_at INTEGER NOT NULL
     );
   `);
+  // v1.0: private rooms and passcodes (added to older databases in place)
+  const cols = new Set((db.prepare('PRAGMA table_info(rooms)').all() as { name: string }[]).map((c) => c.name));
+  if (!cols.has('is_private')) db.exec('ALTER TABLE rooms ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0');
+  if (!cols.has('passcode_hash')) db.exec('ALTER TABLE rooms ADD COLUMN passcode_hash TEXT');
   return db;
 }

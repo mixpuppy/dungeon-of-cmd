@@ -7,7 +7,7 @@ export type Parsed =
   | { kind: 'lobby'; req: LobbyReq }
   | { kind: 'undo' }
   | { kind: 'create'; nickname: string; solo: boolean; maxPlayers: number; difficulty: Difficulty; timeout: TimeoutPolicy; businessHours: boolean }
-  | { kind: 'join'; code: string; nickname: string }
+  | { kind: 'join'; code: string; nickname: string; passcode?: string }
   | { kind: 'local'; cmd: string; args: string[] }
   | { kind: 'error'; msg: string }
   | { kind: 'none' };
@@ -128,9 +128,10 @@ function parseHome(cmd: string, args: string[], urlCode: string | null): Parsed 
     return { kind: 'create', nickname: nick, solo: false, maxPlayers: max, difficulty: d, timeout: t, businessHours: biz };
   }
   if (cmd === 'join') {
-    if (args.length >= 2) return { kind: 'join', code: args[0].toUpperCase(), nickname: args[1] };
+    if (args.length >= 3) return { kind: 'join', code: args[0].toUpperCase(), nickname: args[1], passcode: args.slice(2).join(' ') };
+    if (args.length === 2) return { kind: 'join', code: args[0].toUpperCase(), nickname: args[1] };
     if (args.length === 1 && urlCode) return { kind: 'join', code: urlCode, nickname: args[0] };
-    return { kind: 'error', msg: 'Usage: join <CODE> <name>' };
+    return { kind: 'error', msg: 'Usage: join <CODE> <name> [passcode]' };
   }
   return { kind: 'error', msg: `Unknown command "${cmd}". Try: solo <name> | host <name> | join <CODE> <name> | help` };
 }
@@ -207,7 +208,7 @@ export const HOME_HELP = [
   'Dungeon of CMD -- commands',
   '  solo <name> [easy|normal|hard|nightmare]    start a solo run right away',
   '  host <name> [2-4] [difficulty] [1m|3m|5m|10m|30m|1h|none] [24h]   host a co-op room',
-  '  join <CODE> <name>                          join a co-op room',
+  '  join <CODE> <name> [passcode]               join a co-op room (also joins a running run with a free seat)',
   '  resume                                      return to your last room',
   '  hall                                        show the Hall of Fame',
   '  (in a room) home = start screen, leave = leave the room for good',

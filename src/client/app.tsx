@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { CLASSES, CONSUMABLES, GEAR, RELICS, ZONE_NAMES, nodeLabel, findNode } from '../engine';
 import type { LogEvent, RunState } from '../engine/types';
-import type { ChatMsg, KickedEvent, RoomView, Notice } from '../shared/api';
+import type { ChatMsg, JoinRes, KickedEvent, RoomView, Notice } from '../shared/api';
 import { api, getToken, setToken, store, adminApi } from './api';
 import { BOSS_PRESETS, BossScreen, bossTitle, getBossPreset, parseBossPreset, setBossPreset, type BossPreset } from './boss';
 import { hintsFor } from './hints';
@@ -107,7 +107,7 @@ export function App() {
   const [flash, setFlash] = useState<Flash>({});
   const [lines, setLines] = useState<Line[]>(() => [
     localLine('INFO', 'C:\\dungeon> cmd --version'),
-    localLine('INFO', 'Dungeon of CMD 0.9.0'),
+    localLine('INFO', 'Dungeon of CMD 1.0.0'),
     localLine('DIM', 'Type help for commands. Esc Esc hides everything instantly.'),
   ]);
   const [input, setInput] = useState('');
@@ -706,6 +706,8 @@ export function App() {
         difficulty: f.difficulty,
         timeout: solo ? 'none' : f.timeout,
         businessHours: solo ? false : f.businessHours,
+        isPrivate: f.isPrivate || undefined,
+        passcode: f.passcode || undefined,
       });
       print('OK', solo ? `Solo room ${res.code} created. Pick a class: class tank|dealer|healer|debuffer` : `Room ${res.code} created. Share the code, pick a class, then ready.`);
       enterRoom(res.code, res.token);
@@ -713,13 +715,22 @@ export function App() {
     [print, enterRoom],
   );
 
-  const joinFromHome = useCallback(
-    async (code: string, nickname: string) => {
-      const res = await api.join(code, nickname);
-      print('OK', `Joined room ${res.code}. Pick a class, then ready.`);
+  /** After a join: shift joins land straight in the running run. */
+  const joined = useCallback(
+    (res: JoinRes) => {
+      if (res.shift === 'takeover') print('OK', ui('shiftTakeover', { code: res.code }));
+      else if (res.shift === 'new') print('OK', ui('shiftNew', { code: res.code }));
+      else print('OK', `Joined room ${res.code}. Pick a class, then ready.`);
       enterRoom(res.code, res.token);
     },
     [print, enterRoom],
+  );
+
+  const joinFromHome = useCallback(
+    async (code: string, nickname: string, passcode?: string) => {
+      joined(await api.join(code, nickname, { passcode: passcode || undefined }));
+    },
+    [joined],
   );
 
   const runLocal = useCallback(
@@ -943,9 +954,7 @@ export function App() {
             return;
           }
           case 'join': {
-            const res = await api.join(parsed.code, parsed.nickname);
-            print('OK', `Joined room ${res.code}. Pick a class, then ready.`);
-            enterRoom(res.code, res.token);
+            joined(await api.join(parsed.code, parsed.nickname, { passcode: parsed.passcode }));
             return;
           }
           case 'lobby': {
@@ -980,7 +989,7 @@ export function App() {
         print('ERROR', (err as Error).message);
       }
     },
-    [print, runLocal, enterRoom, load, session, urlCode, skip, sendChat],
+    [print, runLocal, enterRoom, load, session, urlCode, skip, sendChat, joined],
   );
 
   const onKeyDown = (ev: KeyboardEvent) => {
@@ -1183,6 +1192,7 @@ export function App() {
             onCreate={createFromForm}
             onJoin={joinFromHome}
             onResume={enterRoom}
+            adminKey={adminKey}
             bossPreset={bossPreset}
             onBossPreset={changeBossPreset}
             admin={
