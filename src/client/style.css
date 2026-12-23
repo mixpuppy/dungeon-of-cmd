@@ -2059,3 +2059,58 @@ button {
   gap: 6px;
   align-items: center;
 }
+
+/* ---------------------------------------------------------- v0.8.1: party chat, spectator tabs */
+.lv-CHAT {
+  color: #9fd3e6;
+}
+.lv-CHAT .lvl {
+  color: var(--cyan);
+}
+.chat-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--panel);
+}
+.chat-tag {
+  color: var(--cyan);
+  font-weight: bold;
+}
+.chat-input {
+  flex: 1;
+  min-width: 160px;
+}
+.chat-count {
+  min-width: 52px;
+  text-align: right;
+}
+.tb.chat-btn.on {
+  color: var(--cyan);
+}
+.spec-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.spec-tab.on {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+.rcard.ro,
+.scard.ro {
+  cursor: default;
+}
+.rcard.ro:hover,
+.scard.ro:hover {
+  transform: none;
+}
+.spec-bought {
+  margin-top: 6px;
+}

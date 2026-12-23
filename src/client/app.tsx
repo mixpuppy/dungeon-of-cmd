@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { CLASSES, CONSUMABLES, GEAR, RELICS, ZONE_NAMES, nodeLabel, findNode } from '../engine';
 import type { LogEvent, RunState } from '../engine/types';
-import type { RoomView, Notice } from '../shared/api';
+import type { ChatMsg, KickedEvent, RoomView, Notice } from '../shared/api';
 import { api, getToken, setToken, store, adminApi } from './api';
 import { FakeBuildLog } from './fakelog';
 import { hintsFor } from './hints';
 import { ActionBar, HudArena, MapGraph, type FloatNum, type TargetMode } from './hud';
 import { AnnounceBar, KickButton, SpectatorBar } from './adminui';
+import { ChatBar, chatLine, chatText } from './chat';
 import { BagPanel, canUseItems } from './bag';
 import { ArtStage } from './art';
 import { ART_STEP_MS, FOLLOW_STEP_MS, impactDelay, motionFor, motionSig, type Motion } from './motion';
@@ -106,7 +107,7 @@ export function App() {
   const [flash, setFlash] = useState<Flash>({});
   const [lines, setLines] = useState<Line[]>(() => [
     localLine('INFO', 'C:\\dungeon> cmd --version'),
-    localLine('INFO', 'Dungeon of CMD 0.8.0'),
+    localLine('INFO', 'Dungeon of CMD 0.8.1'),
     localLine('DIM', 'Type help for commands. Esc Esc hides everything instantly.'),
   ]);
   const [input, setInput] = useState('');
@@ -135,6 +136,8 @@ export function App() {
   const [banner, setBanner] = useState<{ text: string; all: boolean; key: string } | null>(null);
   const bannerTimer = useRef(0);
   const seenNotices = useRef(new Set<string>());
+  const seenChats = useRef(new Set<string>());
+  const [chatOpen, setChatOpen] = useState(false);
 
   const viewRef = useRef<RoomView | null>(null);
   const shownRef = useRef<RunState | null>(null);
@@ -175,6 +178,16 @@ export function App() {
       setBanner({ text: n.text, all: n.all, key: n.id });
       clearTimeout(bannerTimer.current);
       bannerTimer.current = window.setTimeout(() => setBanner(null), 6000);
+    },
+    [print],
+  );
+
+  /** A party chat line: once per id, printed as typed (no translation). */
+  const showChat = useCallback(
+    (c: ChatMsg) => {
+      if (seenChats.current.has(c.id)) return;
+      seenChats.current.add(c.id);
+      print('CHAT', chatLine(c));
     },
     [print],
   );
@@ -349,6 +362,7 @@ export function App() {
       viewRef.current = v;
       setView(v);
       for (const n of v.notices ?? []) showNotice(n, v.serverTime);
+      for (const c of v.chats ?? []) showChat(c);
       const s = v.state;
       if (!s) {
         setShown(null);
@@ -384,7 +398,7 @@ export function App() {
         setView(null);
       }
     }
-  }, [session, step, print, setShown, showNotice]);
+  }, [session, step, print, setShown, showNotice, showChat]);
 
   // Reset when the session changes.
   useEffect(() => {
@@ -411,6 +425,23 @@ export function App() {
           /* ignore a malformed notice */
         }
       });
+      es.addEventListener('chat', (ev) => {
+        try {
+          showChatRef.current(JSON.parse((ev as MessageEvent).data) as ChatMsg);
+        } catch {
+          /* ignore a malformed chat line */
+        }
+      });
+      es.addEventListener('kicked', (ev) => {
+        try {
+          const k = JSON.parse((ev as MessageEvent).data) as KickedEvent;
+          if (session.watch || k.playerId !== viewRef.current?.me.id) return;
+          es?.close();
+          kickedRef.current(session.code);
+        } catch {
+          /* ignore */
+        }
+      });
       es.addEventListener('room_deleted', () => {
         es?.close();
         roomDeletedRef.current(session.code, !!session.watch);
@@ -433,6 +464,9 @@ export function App() {
   const showNoticeRef = useRef(showNotice);
   showNoticeRef.current = showNotice;
   const roomDeletedRef = useRef((_code: string, _watch: boolean) => {});
+  const showChatRef = useRef(showChat);
+  showChatRef.current = showChat;
+  const kickedRef = useRef((_code: string) => {});
 
   // Start screen: listen for notices sent to every room.
   useEffect(() => {
@@ -520,13 +554,15 @@ export function App() {
 
   // ---------------------------------------------------------------- commands
 
-  const goHome = useCallback(() => {
+  const goHome = useCallback((replace = false) => {
     setSession(null);
     setView(null);
     viewRef.current = null;
     setUrlCode(null);
+    setChatOpen(false);
     history.current = history.current.slice(-50);
-    window.history.pushState(null, '', '/');
+    if (replace) window.history.replaceState(null, '', '/');
+    else window.history.pushState(null, '', '/');
   }, []);
 
   roomDeletedRef.current = (code: string, watch: boolean) => {
@@ -538,6 +574,42 @@ export function App() {
     goHome();
     print('WARN', ui('roomDeleted'));
   };
+
+  /** An admin removed this player: a clear message instead of a token error, and back to "/". */
+  kickedRef.current = (code: string) => {
+    leaving.current = code;
+    setToken(code, null);
+    if (store('cmd.last') === code) store('cmd.last', null);
+    goHome(true);
+    const msg = ui('kickedMe');
+    print('WARN', msg);
+    setBanner({ text: msg, all: false, key: `kicked-${code}-${Date.now()}` });
+    clearTimeout(bannerTimer.current);
+    bannerTimer.current = window.setTimeout(() => setBanner(null), 6000);
+  };
+
+  /** Party chat: send one line (false when it could not be sent). */
+  const sendChat = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (!session) {
+        print('ERROR', ui('chatNoRoom'));
+        return false;
+      }
+      if (session.watch) {
+        print('ERROR', ui('chatSpectator'));
+        return false;
+      }
+      try {
+        const r = await api.chat(session.code, session.token, text);
+        showChat(r.chat);
+        return true;
+      } catch (e) {
+        print('ERROR', tr((e as Error).message));
+        return false;
+      }
+    },
+    [session, print, showChat],
+  );
 
   /** Admin: watch a room without a seat. */
   const watchRoom = useCallback(
@@ -816,6 +888,12 @@ export function App() {
       setTarget(null);
       setItemsOpen(false);
       const v = viewRef.current;
+      const said = chatText(text);
+      if (said !== null) {
+        if (!said) return print('ERROR', ui('chatUsage'));
+        await sendChat(said);
+        return;
+      }
       const parsed = parseCommand(text, v, urlCode);
       if (session?.watch && (parsed.kind === 'act' || parsed.kind === 'lobby' || parsed.kind === 'undo')) {
         print('ERROR', ui('spectatorNoAct'));
@@ -882,7 +960,7 @@ export function App() {
         print('ERROR', (err as Error).message);
       }
     },
-    [print, runLocal, enterRoom, load, session, urlCode, skip],
+    [print, runLocal, enterRoom, load, session, urlCode, skip, sendChat],
   );
 
   const onKeyDown = (ev: KeyboardEvent) => {
@@ -1035,12 +1113,15 @@ export function App() {
         annOpen={annOpen}
         onAnn={() => setAnnOpen((o) => !o)}
         onAdminOff={() => runLocal('admin', ['off'])}
+        chatOpen={chatOpen}
+        onChat={() => setChatOpen((o) => !o)}
       />
       {banner && (
         <div class="notice-banner" key={banner.key} onClick={() => setBanner(null)} title={ui('close')}>
           <span class="nb-tag">[NOTICE]{banner.all ? ` [${ui('noticeAll')}]` : ''}</span> {banner.text}
         </div>
       )}
+      {session && !spectating && chatOpen && <ChatBar onSend={sendChat} onClose={() => setChatOpen(false)} />}
       {adminKey && annOpen && <AnnounceBar inRoom={!!session} onSend={announce} onClose={() => setAnnOpen(false)} />}
       <div class={`main ${!session ? 'at-home' : ''}`}>
         {bagOpen && (
@@ -1107,7 +1188,7 @@ export function App() {
               print('OK', ui('deleted', { code: session.code }));
             })
           }
-          onHome={goHome}
+          onHome={() => goHome()}
         />
       )}
       {!spectating && hud && view && s && s.phase === 'combat' && !playing && (
@@ -1130,7 +1211,7 @@ export function App() {
           <div key={l.key} class={`ll lv-${l.lv}`}>
             {l.lv !== 'CMD' && l.lv !== 'DIM' && <span class="lvl">[{l.lv}]</span>}
             {l.lv !== 'CMD' && l.lv !== 'DIM' && <span class="ts"> {l.ts} </span>}
-            {l.lv === 'CMD' || l.lv === 'NOTICE' ? l.text : tr(l.text)}
+            {l.lv === 'CMD' || l.lv === 'NOTICE' || l.lv === 'CHAT' ? l.text : tr(l.text)}
             {l.node}
           </div>
         ))}
@@ -1179,6 +1260,8 @@ function Header(props: {
   annOpen: boolean;
   onAnn: () => void;
   onAdminOff: () => void;
+  chatOpen: boolean;
+  onChat: () => void;
   onLang: (l: Lang) => void;
   onMap: () => void;
   onHome: () => void;
@@ -1293,6 +1376,11 @@ function Header(props: {
             {tr('MAP')}
           </span>
         )}
+        {view && !props.spectator && (
+          <span class={`tb solo chat-btn ${props.chatOpen ? 'on' : ''}`} onClick={props.onChat}>
+            {ui('chatBtn')}
+          </span>
+        )}
         {running && !props.spectator && (
           <span class={`tb solo bag-btn ${props.showBag ? 'on' : ''}`} onClick={props.onBag}>
             {ui('bagBtn')}
@@ -1366,6 +1454,7 @@ function baseHelp(v: RoomView | null): string[] {
     L('  view art|hud|cli  painted stage, HUD cards or text only', '  view art|hud|cli  그림 / HUD / 텍스트 화면 전환'),
     L('  notify on|off   desktop alerts', '  notify on|off   데스크톱 알림'),
     L('  boss / Esc Esc  boss key', '  boss / Esc Esc  보스 키'),
+    L('  say <text>      party chat (also: c <text>)', '  say <메시지>     파티 채팅 (c <메시지>도 가능)'),
     L('  home            back to the start screen (the room stays)', '  home            시작 화면으로 (방은 유지)'),
     L('  leave -y        leave the run for good', '  leave -y        게임에서 완전히 나가기 (상점에선 leave = 상점 나가기)'),
   ];
@@ -1401,7 +1490,7 @@ function complete(input: string, v: RoomView | null, urlCode: string | null): { 
   const last = parts[parts.length - 1].toLowerCase();
   const pool = new Set<string>();
   for (const h of hintsFor(v, urlCode)) pool.add(h.cmd.split(' ')[0]);
-  ['help', 'plan', 'map', 'bag', 'inv', 'me', 'notify', 'boss', 'undo', 'idle', 'lang', 'view'].forEach((c) => pool.add(c));
+  ['help', 'plan', 'map', 'bag', 'inv', 'me', 'notify', 'boss', 'undo', 'idle', 'lang', 'view', 'say'].forEach((c) => pool.add(c));
   if (parts.length > 1) {
     pool.clear();
     v?.state?.enemies.filter((e) => e.alive).forEach((e) => pool.add(e.uid));

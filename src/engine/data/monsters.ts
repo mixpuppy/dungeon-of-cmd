@@ -235,6 +235,6 @@ export const ZONE_NAMES = ['', 'Goblin Den', 'Cursed Crypt', 'Lich Citadel'];
 
 export function bossFor(zone: number): { kind: string; hpMul: number; atkMul: number; name?: string } {
   if (zone === 1) return { kind: 'orc_warlord', hpMul: 0.9, atkMul: 0.9 };
-  if (zone === 2) return { kind: 'orc_warlord', hpMul: 1.6, atkMul: 1.2, name: 'Orc Warlord (Enraged)' };
-  return { kind: 'ancient_lich', hpMul: 1.6, atkMul: 1.05 };
+  if (zone === 2) return { kind: 'orc_warlord', hpMul: 1.76, atkMul: 1.2, name: 'Orc Warlord (Enraged)' };
+  return { kind: 'ancient_lich', hpMul: 1.76, atkMul: 1.05 };
 }

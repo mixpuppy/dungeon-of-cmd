@@ -21,6 +21,7 @@ import {
   type Action,
 } from '../src/engine';
 import { simulateRun } from '../src/sim/simulate';
+import { enemyHpMul } from '../src/engine/scaling';
 
 function run(classes: ClassId[], seed = 42, diff: 'EASY' | 'NORMAL' | 'HARD' | 'NIGHTMARE' = 'NORMAL'): RunState {
   return createRun(seed, diff, classes.map((cls, i) => ({ id: `p${i + 1}`, name: `hero${i + 1}`, cls })));
@@ -118,19 +119,22 @@ describe('goblin stats', () => {
     }
     throw new Error('no goblin');
   };
-  it('solo dealer: HP 27 / ATK 8', () => {
+  // v0.8.1 balance: HP = 38 x size x composition multipliers (see src/engine/scaling.ts).
+  it('solo dealer: HP 30 / ATK 8', () => {
     const g = goblin(['dealer']);
-    expect(g.maxHp).toBe(27);
+    expect(g.maxHp).toBe(30); // 38 x 0.72 (solo) x 1.08 (solo dealer)
     expect(g.atk).toBe(8);
   });
-  it('4 players: HP 72 / ATK 10', () => {
+  it('4 players: HP 82 / ATK 13', () => {
     const g = goblin(['tank', 'dealer', 'healer', 'debuffer']);
-    expect(g.maxHp).toBe(72);
-    expect(g.atk).toBe(10);
+    expect(g.maxHp).toBe(82);
+    expect(g.atk).toBe(13); // 9 x 1.16 (4 players) x 1.2 (healer pressure)
   });
-  it('a party without a dealer faces 22% less enemy HP', () => {
-    const g = goblin(['tank', 'healer']);
-    expect(g.maxHp).toBe(Math.round(38 * 0.78));
+  it('a party without damage dealers faces much less enemy HP', () => {
+    const th = goblin(['tank', 'healer']);
+    expect(th.maxHp).toBe(Math.round(38 * enemyHpMul(2, 'NORMAL', ['tank', 'healer'])));
+    expect(th.maxHp).toBeLessThan(goblin(['tank', 'dealer']).maxHp);
+    expect(goblin(['tank', 'debuffer']).maxHp).toBeLessThan(goblin(['tank', 'dealer']).maxHp);
   });
 });
 

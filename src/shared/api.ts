@@ -67,9 +67,26 @@ export interface RoomView {
   notices?: Notice[];
   /** admin spectator view: no seat in the room (`me` is a placeholder on the client) */
   spectator?: boolean;
+  /** recent party chat (newest last, memory only) */
+  chats?: ChatMsg[];
 }
 
 /** Admin notice: to one room, or to every room (`all`). */
+/** One party chat line. `text` is shown as typed (never translated). */
+export interface ChatMsg {
+  id: string;
+  playerId: string;
+  name: string;
+  text: string;
+  at: number;
+}
+
+/** SSE `kicked`: an admin removed this player (sent before the token is revoked). */
+export interface KickedEvent {
+  type: 'kicked';
+  playerId: string;
+}
+
 export interface Notice {
   id: string;
   text: string;
