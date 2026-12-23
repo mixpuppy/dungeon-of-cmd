@@ -33,9 +33,11 @@ const MELEE = new Set([
   'Earth Cleave',
   'Berserk Strike',
   'Quake',
+  'Rune Cleave',
+  'Death Grip',
 ]);
 /** Melee actions that sweep the whole enemy line. */
-const AOE = new Set(['Whirlwind', 'Earth Cleave', 'Shockwave', 'Berserk Strike', 'Quake', 'Mass Heal', 'Poison Mist', 'Acid Spray', 'Toxic Pool', 'Curse Storm', 'Doom Ritual']);
+const AOE = new Set(['Whirlwind', 'Earth Cleave', 'Shockwave', 'Berserk Strike', 'Quake', 'Mass Heal', 'Poison Mist', 'Acid Spray', 'Toxic Pool', 'Curse Storm', 'Doom Ritual', 'Grave Nova']);
 const RANGED: Record<string, MotionKind> = {
   Heal: 'heal',
   'Mass Heal': 'heal',
@@ -49,6 +51,9 @@ const RANGED: Record<string, MotionKind> = {
   'Curse Storm': 'dark',
   'Soul Rot': 'dark',
   'Doom Ritual': 'dark',
+  'Grave Nova': 'dark',
+  'Cursed Execution': 'dark',
+  'Soul Shield': 'shield',
   Mark: 'bolt',
   Scout: 'bolt',
   'Sand Throw': 'bolt',

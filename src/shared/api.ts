@@ -122,4 +122,6 @@ export interface HallEntry {
   turns: number;
   titles: { title: string; name: string }[];
   createdAt: number;
+  /** run seed (replay the same dungeon) */
+  seed: number;
 }

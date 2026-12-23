@@ -113,6 +113,14 @@ const MONSTER_PATHS: Record<string, ComponentChildren> = {
       <path d="M12 21v-3M20 21v-3M12 22h8" />
     </>
   ),
+  death_knight: (
+    <>
+      <path d="M10 13c0-5 3-8 6-8s6 3 6 8v4H10z" />
+      <path d="M16 5V2M10 13h12M13 16h2M17 16h2" />
+      <path d="M10 17l-2 9h16l-2-9" />
+      <path d="M27 4v20M25 8h4" />
+    </>
+  ),
   ancient_lich: (
     <>
       <path d="M9 9l2-5 3 3 2-4 2 4 3-3 2 5" />

@@ -91,4 +91,129 @@ export const EVENTS: EventDef[] = [
       { label: 'Run', desc: 'Take 4 damage.' },
     ],
   },
+  // ---------------------------------------------------------------- v0.9
+  {
+    id: 'bargain_altar',
+    trap: false,
+    title: 'Altar of Bargains',
+    text: 'A black altar whispers: everything has a price, and everything can be bought.',
+    options: [
+      { label: 'Offer gold (50 Gold)', desc: 'Gain a random common relic.' },
+      { label: 'Offer blood', desc: 'Lose 15 max HP. Gain a random rare relic.' },
+      { label: 'Walk away', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'cursed_chest',
+    trap: false,
+    title: 'Cursed Chest',
+    text: 'A chest wrapped in chains and purple runes. It hums when you come close.',
+    options: [
+      { label: 'Break the seal', desc: 'Gain a random rare gear. Lose 8 max HP.' },
+      { label: 'Pry it open', desc: '60%: 45 Gold. 40%: take 14 damage.' },
+      { label: 'Leave it', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'blacksmith',
+    trap: false,
+    title: 'Wandering Blacksmith',
+    text: 'A dwarf with a portable anvil offers to work on your equipment.',
+    options: [
+      { label: 'Sharpen weapon (45 Gold)', desc: 'ATK +3.' },
+      { label: 'Reinforce armor (45 Gold)', desc: 'DEF +4.' },
+      { label: 'Decline', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'library',
+    trap: false,
+    title: 'Forgotten Library',
+    text: 'Dusty shelves of battle manuals. Some pages are written in blood.',
+    options: [
+      { label: 'Study all night', desc: 'Take 10 damage. A random skill +1.' },
+      { label: 'Skim the tactics', desc: 'Crit chance +4%.' },
+    ],
+  },
+  {
+    id: 'blood_pact',
+    trap: false,
+    title: 'Blood Pact',
+    text: 'A crimson contract floats in the air, a quill already dipped in blood.',
+    options: [
+      { label: 'Sign in blood', desc: 'Lose 12 max HP. Gain +4 ATK.' },
+      { label: 'Burn the contract', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'crypt_ghost',
+    trap: false,
+    title: 'Crypt Ghost',
+    text: 'A pale knight drifts between the tombs, asking for someone to hear its story.',
+    options: [
+      { label: 'Listen to its tale', desc: 'Restore 15 HP. Gain 15 Gold.' },
+      { label: 'Banish it', desc: '50%: MP regen +1. 50%: take 12 damage.' },
+      { label: 'Ignore it', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'gambler',
+    trap: false,
+    title: 'Goblin Gambler',
+    text: 'A grinning goblin shakes a cup of loaded dice. "Double or nothing?"',
+    options: [
+      { label: 'Bet 30 Gold', desc: '45%: win 75 Gold. 55%: lose the bet.' },
+      { label: 'Walk away', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'mushrooms',
+    trap: false,
+    title: 'Glowing Mushrooms',
+    text: 'Blue mushrooms glow softly in a damp corner. They smell sweet.',
+    options: [
+      { label: 'Eat one', desc: '60%: restore 30% max HP. 40%: take 10 damage.' },
+      { label: 'Pick them to sell', desc: 'Gain 20 Gold.' },
+    ],
+  },
+  {
+    id: 'trapped_adventurer',
+    trap: false,
+    title: 'Trapped Adventurer',
+    text: 'Someone is pinned under a fallen pillar, calling for help.',
+    options: [
+      { label: 'Lift the pillar', desc: 'Take 10 damage. Get a random potion and 25 Gold.' },
+      { label: 'Leave them', desc: 'Nothing happens.' },
+    ],
+  },
+  {
+    id: 'flame_jets',
+    trap: true,
+    title: 'TRAP: Flame Jets',
+    text: 'Vents in the floor hiss. The air suddenly smells of oil.',
+    options: [
+      { label: 'Sprint through', desc: '50%: safe. 50%: take 16 damage.' },
+      { label: 'Wait for the rhythm', desc: 'Take 7 damage.' },
+    ],
+  },
+  {
+    id: 'falling_cage',
+    trap: true,
+    title: 'TRAP: Falling Cage',
+    text: 'Iron bars crash down around you. The lock is old.',
+    options: [
+      { label: 'Bend the bars', desc: 'Take 10 damage.' },
+      { label: 'Pick the lock', desc: '50%: free. 50%: lose 20 Gold and take 4 damage.' },
+    ],
+  },
+  {
+    id: 'cursed_mirror',
+    trap: true,
+    title: 'TRAP: Cursed Mirror',
+    text: 'Your reflection grins back at you, and reaches out of the glass.',
+    options: [
+      { label: 'Shatter it', desc: 'Take 12 damage. Gain +1 ATK.' },
+      { label: 'Look away', desc: 'Take 5 damage.' },
+    ],
+  },
 ];

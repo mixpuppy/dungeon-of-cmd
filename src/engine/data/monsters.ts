@@ -19,7 +19,8 @@ export interface MonsterAction {
     | 'charge'
     | 'ritual'
     | 'drain'
-    | 'chain';
+    | 'chain'
+    | 'ward';
   power?: number;
   target?: TargetRule;
   hits?: number;
@@ -39,6 +40,23 @@ export interface MonsterAction {
   cooldown?: number;
   hpBelow?: number; // percent
   once?: boolean;
+  /** attack: the enemy heals this fraction of the damage dealt */
+  drainPct?: number;
+  /** ward: shield of this fraction of max HP */
+  shieldPct?: number;
+  /** charge: the blow released when the charge completes */
+  release?: ChargeRelease;
+}
+
+export interface ChargeRelease {
+  id: string;
+  name: string;
+  power: number;
+  /** one target (lowest HP) instead of the whole party */
+  single?: boolean;
+  /** interrupt threshold: party of 2 base (scaled by party size) and solo */
+  need: number;
+  needSolo: number;
 }
 
 export interface MonsterDef {
@@ -54,7 +72,14 @@ export interface MonsterDef {
   sprite: string[];
   actions: MonsterAction[];
   secondary?: MonsterAction[];
+  /** statuses that never stick (bosses already shrug off STUN) */
+  immune?: StatusId[];
 }
+
+/** The Orc Warlord's charge (also the default for older saved charges). */
+export const BERSERK_RELEASE: ChargeRelease = { id: 'BERSERK_STRIKE', name: 'Berserk Strike', power: 2.5, need: 60, needSolo: 35 };
+/** The Death Knight's phase-2 charge. */
+export const CURSED_RELEASE: ChargeRelease = { id: 'CURSED_EXECUTION_STRIKE', name: 'Cursed Execution', power: 3.0, single: true, need: 70, needSolo: 30 };
 
 export const MONSTERS: Record<string, MonsterDef> = {
   goblin_raider: {
@@ -204,7 +229,27 @@ export const MONSTERS: Record<string, MonsterDef> = {
       { id: 'SPLIT_LINE', name: 'Split Line', weight: 25, kind: 'group', power: 2.0, cooldown: 3, heavy: true },
       { id: 'WAR_CRY', name: 'War Cry', weight: 15, kind: 'heal', healPct: 0.08, cleanse: true, cooldown: 4 },
       { id: 'EARTH_CLEAVE', name: 'Earth Cleave', weight: 20, kind: 'aoe', power: 0.8 },
-      { id: 'BERSERK_CHARGE', name: 'Berserk Strike (charge)', weight: 35, kind: 'charge', power: 2.5, hpBelow: 50, cooldown: 5 },
+      { id: 'BERSERK_CHARGE', name: 'Berserk Strike (charge)', weight: 35, kind: 'charge', power: 2.5, hpBelow: 50, cooldown: 5, release: BERSERK_RELEASE },
+    ],
+  },
+  death_knight: {
+    id: 'death_knight',
+    name: 'Death Knight',
+    cost: 0,
+    hp: 540,
+    atk: 17,
+    def: 16,
+    spd: 11,
+    zones: [],
+    tier: 'boss',
+    immune: ['STUN'],
+    sprite: ['   _[##]_   ', '  /|o  o|\  ', ' <=|\__/|=> ', '  /|####|\  ', '   /_/\_\   '],
+    actions: [
+      { id: 'RUNE_CLEAVE', name: 'Rune Cleave', weight: 35, kind: 'attack', power: 1.5, target: 'random', status: { id: 'VULNERABLE', turns: 2 } },
+      { id: 'SOUL_SHIELD', name: 'Soul Shield', weight: 20, kind: 'ward', shieldPct: 0.1, status: { id: 'THORNS', turns: 2 }, cooldown: 3 },
+      { id: 'GRAVE_NOVA', name: 'Grave Nova', weight: 25, kind: 'aoe', power: 0.9, status: { id: 'WEAK', turns: 1 }, cooldown: 3 },
+      { id: 'DEATH_GRIP', name: 'Death Grip', weight: 25, kind: 'attack', power: 1.7, target: 'lowest_hp', drainPct: 0.3, noRepeat: true },
+      { id: 'CURSED_EXECUTION', name: 'Cursed Execution (charge)', weight: 40, kind: 'charge', power: 3.0, hpBelow: 50, cooldown: 4, release: CURSED_RELEASE },
     ],
   },
   ancient_lich: {
@@ -235,6 +280,6 @@ export const ZONE_NAMES = ['', 'Goblin Den', 'Cursed Crypt', 'Lich Citadel'];
 
 export function bossFor(zone: number): { kind: string; hpMul: number; atkMul: number; name?: string } {
   if (zone === 1) return { kind: 'orc_warlord', hpMul: 0.9, atkMul: 0.9 };
-  if (zone === 2) return { kind: 'orc_warlord', hpMul: 1.76, atkMul: 1.2, name: 'Orc Warlord (Enraged)' };
+  if (zone === 2) return { kind: 'death_knight', hpMul: 1, atkMul: 1 };
   return { kind: 'ancient_lich', hpMul: 1.76, atkMul: 1.05 };
 }

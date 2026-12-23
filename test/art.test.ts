@@ -8,9 +8,9 @@ import { CLASS_IDS, MONSTERS, createRun } from '../src/engine';
 const ART_DIR = path.join(__dirname, '..', 'src', 'client', 'public', 'art');
 
 describe('ART mode sprites', () => {
-  it('all 13 sprite files exist', () => {
+  it('all 14 sprite files exist (13 + death_knight in v0.9)', () => {
     for (const f of ART_FILES) expect(fs.existsSync(path.join(ART_DIR, `${f}.png`)), f).toBe(true);
-    expect(ART_FILES.length).toBe(13);
+    expect(ART_FILES.length).toBe(14);
   });
 
   it('every class and monster maps to an existing sprite', () => {

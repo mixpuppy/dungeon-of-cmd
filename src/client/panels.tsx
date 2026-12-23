@@ -106,6 +106,7 @@ function MonsterCard(props: { e: EnemyState; s: RunState; over: HpOverride; flas
   if (e.evading > 0) badges.push(badge('EVADE'));
   if (e.scouted > 0) badges.push(badge('SCOUTED'));
   if (e.enraged) badges.push(badge('ENRAGED'));
+  if ((e.shield ?? 0) > 0) badges.push(`<${tr('SHIELD')} ${e.shield}>`);
   return (
     <div class={`mcard ${dead ? 'dead' : ''} ${fx ? 'fx-' + fx : ''} ${e.boss ? 'boss' : ''}`}>
       <pre class="sprite">{sprite.join('\n')}</pre>

@@ -2114,3 +2114,191 @@ button {
 .spec-bought {
   margin-top: 6px;
 }
+
+/* ---------------------------------------------------------- v0.9: boss key presets */
+.fake-monitor {
+  font-size: 12px;
+  color: #c9d1d9;
+  background: #111217;
+}
+.fm-head {
+  display: flex;
+  gap: 6px;
+  padding: 4px 2px 8px;
+  border-bottom: 1px solid #2a2d35;
+}
+.fm-right {
+  margin-left: auto;
+  color: #8b949e;
+}
+.fm-dim {
+  color: #8b949e;
+}
+.fm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.fm-card {
+  border: 1px solid #2a2d35;
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: #181b1f;
+}
+.fm-title {
+  display: flex;
+  justify-content: space-between;
+  color: #8b949e;
+}
+.fm-val {
+  color: #73bf69;
+}
+.fm-val.warn,
+.fake-monitor .warn {
+  color: #f2cc0c;
+}
+.fake-monitor .ok {
+  color: #73bf69;
+}
+.fm-spark {
+  color: #5794f2;
+  font-size: 16px;
+  letter-spacing: -1px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.fm-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.fm-table th,
+.fm-table td {
+  text-align: left;
+  padding: 2px 8px;
+  border-bottom: 1px solid #22252b;
+}
+.fm-table th {
+  color: #8b949e;
+  font-weight: normal;
+}
+.fm-alerts {
+  margin-top: 8px;
+}
+.fake-ide {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: #1e1e1e;
+  color: #d4d4d4;
+  font-size: 12px;
+}
+.fi-menu,
+.fi-status {
+  display: flex;
+  padding: 3px 8px;
+  background: #2d2d2d;
+  color: #bbb;
+}
+.fi-status {
+  background: #007acc;
+  color: #fff;
+}
+.fi-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+.fi-tree {
+  width: 220px;
+  flex-shrink: 0;
+  background: #252526;
+  padding: 4px 0;
+  overflow: hidden;
+  white-space: pre;
+}
+.fi-h {
+  color: #999;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.fi-node {
+  padding: 0 8px;
+}
+.fi-node.on {
+  background: #37373d;
+}
+.fi-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fi-tabs {
+  display: flex;
+  background: #252526;
+}
+.fi-tab {
+  padding: 4px 12px;
+  color: #999;
+  border-right: 1px solid #1e1e1e;
+}
+.fi-tab.on {
+  background: #1e1e1e;
+  color: #fff;
+}
+.fi-code {
+  flex: 1;
+  overflow: hidden;
+  padding: 4px 0;
+}
+.fi-line {
+  white-space: pre;
+}
+.fi-line.cur {
+  background: #2a2d2e;
+}
+.fi-ln {
+  display: inline-block;
+  width: 40px;
+  padding-right: 12px;
+  text-align: right;
+  color: #858585;
+}
+.ic-kw {
+  color: #569cd6;
+}
+.ic-str {
+  color: #ce9178;
+}
+.ic-cm {
+  color: #6a9955;
+}
+.fi-term {
+  height: 34%;
+  border-top: 1px solid #3c3c3c;
+  padding: 2px 8px;
+  overflow: hidden;
+  white-space: pre;
+}
+.fi-term .ok {
+  color: #89d185;
+}
+
+/* ---------------------------------------------------------- v0.9: hall of fame, home tabs */
+.home-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.act.tab.armed {
+  color: var(--cyan);
+}
+.rlist.hall td.nm {
+  max-width: 280px;
+  white-space: normal;
+}
+.boss-pick .act {
+  margin-right: 4px;
+}

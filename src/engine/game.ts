@@ -1,12 +1,12 @@
 import { CLASSES } from './data/classes';
 import { EVENTS } from './data/events';
-import { CONSUMABLES, CONSUMABLE_IDS } from './data/items';
+import { CONSUMABLES, CONSUMABLE_IDS, GEAR, RELICS, type Rarity } from './data/items';
 import { ZONE_NAMES } from './data/monsters';
 import { findNode, generateZone } from './map';
 import { stream } from './rng';
 import { DIFFICULTIES, ROOM_CAMPFIRE_MUL, SHOP_REST_HEAL, SOLO_VICTORY_HEAL } from './scaling';
 import { freshFlags, resolveCombatTurn, skillMpCost, startCombat } from './combat';
-import { addItem, applyUpgrade, computeTitles, distributeFightRewards, generateShop, generateUpgrades } from './rewards';
+import { addItem, applyGear, applyRelic, applyUpgrade, computeTitles, distributeFightRewards, generateShop, generateUpgrades, pickEquipment } from './rewards';
 import type { Action, ClassId, CombatAction, Difficulty, PlayerState, RunState, Submission } from './types';
 import { activePlayers, addStatus, aliveEnemies, alivePlayers, clearHarmful, clone, enemyByUid, hasStatus, log, playerById, snapP, tag } from './util';
 
@@ -588,6 +588,30 @@ function resolveEvent(s: RunState, p: PlayerState, choice: number): void {
     if (addItem(p, id)) log(s, 'OK', `${tag(p)} gets a ${CONSUMABLES[id].name}`);
     else log(s, 'INFO', `${tag(p)} bag is full. The ${CONSUMABLES[id].name} is lost.`);
   };
+  const maxHpDown = (n: number) => {
+    p.maxHp = Math.max(10, p.maxHp - n);
+    p.hp = Math.min(p.hp, p.maxHp);
+    log(s, 'WARN', `${tag(p)} Max HP -${n}`);
+  };
+  const pay = (n: number): boolean => {
+    if (p.gold < n) {
+      log(s, 'INFO', `${tag(p)} cannot afford it.`);
+      return false;
+    }
+    gold(-n);
+    return true;
+  };
+  const equip = (kind: 'gear' | 'relic', rarity: Rarity) => {
+    const id = pickEquipment(rng, p, kind, rarity, []);
+    if (!id) {
+      log(s, 'INFO', `${tag(p)} finds nothing of use.`);
+      return;
+    }
+    if (kind === 'gear') applyGear(p, id);
+    else applyRelic(p, id);
+    const d = kind === 'gear' ? GEAR[id] : RELICS[id];
+    log(s, 'OK', `${tag(p)} acquired [${d.name}] (${d.desc})`);
+  };
   log(s, 'INFO', `${tag(p)} chooses: ${ev.options[choice - 1]?.label}`);
   switch (`${ev.id}:${choice}`) {
     case 'altar:1':
@@ -660,6 +684,103 @@ function resolveEvent(s: RunState, p: PlayerState, choice: number): void {
       break;
     case 'collapsing_hall:2':
       hurt(4);
+      break;
+    // ---------------------------------------------------------------- v0.9
+    case 'bargain_altar:1':
+      if (pay(50)) equip('relic', 'common');
+      break;
+    case 'bargain_altar:2':
+      maxHpDown(15);
+      equip('relic', 'rare');
+      break;
+    case 'cursed_chest:1':
+      equip('gear', 'rare');
+      maxHpDown(8);
+      break;
+    case 'cursed_chest:2':
+      if (rng.chance(0.6)) gold(45);
+      else hurt(14);
+      break;
+    case 'blacksmith:1':
+      if (pay(45)) {
+        p.atk += 3;
+        log(s, 'OK', `${tag(p)} ATK +3`);
+      }
+      break;
+    case 'blacksmith:2':
+      if (pay(45)) {
+        p.def += 4;
+        log(s, 'OK', `${tag(p)} DEF +4`);
+      }
+      break;
+    case 'library:1': {
+      hurt(10);
+      const slot = rng.int(1, 4);
+      p.skillLv[slot - 1] += 1;
+      log(s, 'OK', `${tag(p)} trains ${CLASSES[p.cls].skills[slot - 1].name} -> +${p.skillLv[slot - 1]}`);
+      break;
+    }
+    case 'library:2':
+      p.crit += 0.04;
+      log(s, 'OK', `${tag(p)} crit +4%`);
+      break;
+    case 'blood_pact:1':
+      maxHpDown(12);
+      p.atk += 4;
+      log(s, 'OK', `${tag(p)} ATK +4`);
+      break;
+    case 'crypt_ghost:1':
+      heal(15);
+      gold(15);
+      break;
+    case 'crypt_ghost:2':
+      if (rng.chance(0.5)) {
+        p.mpRegen += 1;
+        log(s, 'OK', `${tag(p)} MP regen +1`);
+      } else hurt(12);
+      break;
+    case 'gambler:1':
+      if (pay(30)) {
+        if (rng.chance(0.45)) gold(75);
+        else log(s, 'WARN', `${tag(p)} loses the bet.`);
+      }
+      break;
+    case 'mushrooms:1':
+      if (rng.chance(0.6)) heal(p.maxHp * 0.3);
+      else hurt(10);
+      break;
+    case 'mushrooms:2':
+      gold(20);
+      break;
+    case 'trapped_adventurer:1':
+      hurt(10);
+      potion();
+      gold(25);
+      break;
+    case 'flame_jets:1':
+      if (rng.chance(0.5)) hurt(16);
+      else log(s, 'OK', `${tag(p)} lands safely!`);
+      break;
+    case 'flame_jets:2':
+      hurt(7);
+      break;
+    case 'falling_cage:1':
+      hurt(10);
+      break;
+    case 'falling_cage:2':
+      if (rng.chance(0.5)) log(s, 'OK', `${tag(p)} slips free!`);
+      else {
+        gold(-20);
+        hurt(4);
+      }
+      break;
+    case 'cursed_mirror:1':
+      hurt(12);
+      p.atk += 1;
+      log(s, 'OK', `${tag(p)} ATK +1`);
+      break;
+    case 'cursed_mirror:2':
+      hurt(5);
       break;
     default:
       log(s, 'INFO', `${tag(p)} moves on.`);

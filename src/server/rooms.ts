@@ -636,8 +636,10 @@ export class RoomService {
   }
 
   hall(limit = 20): HallEntry[] {
-    const rows = this.db.prepare('SELECT * FROM hall_of_fame ORDER BY id DESC LIMIT ?').all(limit) as {
+    const n = Math.max(1, Math.min(100, Math.floor(Number(limit)) || 20));
+    const rows = this.db.prepare('SELECT * FROM hall_of_fame ORDER BY id DESC LIMIT ?').all(n) as {
       id: number;
+      seed: number;
       difficulty: Difficulty;
       party_json: string;
       victory: number;
@@ -655,6 +657,7 @@ export class RoomService {
       turns: r.turns,
       titles: JSON.parse(r.titles_json),
       createdAt: r.created_at,
+      seed: r.seed,
     }));
   }
 

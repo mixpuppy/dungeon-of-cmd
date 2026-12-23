@@ -66,6 +66,7 @@ export function enemyTags(e: EnemyState): { t: string; bad: boolean }[] {
   if (e.evading > 0) tags.push({ t: tr('EVADE'), bad: false });
   if (e.scouted > 0) tags.push({ t: tr('SCOUTED'), bad: true });
   if (e.enraged) tags.push({ t: tr('ENRAGED'), bad: false });
+  if ((e.shield ?? 0) > 0) tags.push({ t: `${tr('SHIELD')} ${e.shield}`, bad: false });
   return tags;
 }
 
