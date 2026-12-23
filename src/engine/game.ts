@@ -812,11 +812,63 @@ export function allSubmitted(s: RunState, subs: Record<string, Submission>): boo
  * solo rules apply from now on. Returns a new state (version unchanged unless the
  * phase had to end because nobody able to act was left).
  */
+/** The seat a newcomer takes over: the hero who left first (null when nobody left). */
+export function shiftSeat(s: RunState): PlayerState | null {
+  const gone = s.players.filter((p) => p.left);
+  if (!gone.length) return null;
+  return gone.slice().sort((a, b) => (a.leftAt ?? Infinity) - (b.leftAt ?? Infinity) || a.slot - b.slot)[0];
+}
+
+/** Class for a brand-new hero: the requested one, else the first class the active party lacks. */
+export function pickShiftClass(s: RunState, want?: ClassId | null): ClassId {
+  if (want && CLASSES[want]) return want;
+  const have = new Set(activePlayers(s).map((p) => p.cls));
+  return (['tank', 'healer', 'dealer', 'debuffer'] as ClassId[]).find((c) => !have.has(c)) ?? 'dealer';
+}
+
+/**
+ * Shift change: someone joins a running multiplayer run.
+ * - If a hero left, the earliest leaver's seat is handed over (`takeover` = that hero's id):
+ *   class, gear, relics, skill levels and gold stay; HP is lifted to at least half.
+ * - Otherwise a new hero is added with `np.cls`; enemies scale to the new party from the next fight.
+ */
+export function joinRun(state: RunState, np: NewPlayer, takeover?: string): RunState {
+  const s = clone(state);
+  if (s.phase === 'result') return s;
+  if (takeover) {
+    const p = playerById(s, takeover);
+    if (!p || !p.left) return s;
+    const old = p.name;
+    p.name = np.name;
+    p.left = false;
+    delete p.leftAt;
+    p.alive = true;
+    p.afk = 0;
+    p.hp = Math.max(p.hp, Math.ceil(p.maxHp * 0.5));
+    p.statuses = [];
+    p.shield = 0;
+    if (s.phase === 'shop' && !s.shop[p.id]) s.shop[p.id] = [];
+    log(s, 'INFO', `@${np.name} took over the shift for @${old}!`, { target: p.id });
+  } else {
+    const p = createPlayer(np, s.players.length);
+    s.players.push(p);
+    s.stats[p.id] = { dmg: 0, tank: 0, sup: 0, turnsAlive: 0, deaths: 0, respMs: 0, respCount: 0, kills: 0 };
+    if (s.phase === 'combat') s.combatStats[p.id] = { dmg: 0, tank: 0, sup: 0 };
+    if (s.phase === 'reward') s.rewards[p.id] = [];
+    if (s.phase === 'shop') s.shop[p.id] = [];
+    log(s, 'INFO', `@${np.name} joined the shift as ${CLASSES[np.cls].name}!`, { target: p.id });
+  }
+  if (activePlayers(s).length > 1) s.settings.solo = false;
+  // version stays: submissions already made this turn remain valid
+  return s;
+}
+
 export function leaveRun(state: RunState, pid: string): RunState {
   const s = clone(state);
   const p = playerById(s, pid);
   if (!p || p.left || s.phase === 'result') return s;
   p.left = true;
+  p.leftAt = s.seq;
   p.alive = false;
   p.shield = 0;
   p.statuses = [];

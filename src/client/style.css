@@ -2302,3 +2302,200 @@ button {
 .boss-pick .act {
   margin-right: 4px;
 }
+
+/* ---------------------------------------------------------- v1.0: responsive */
+/* Narrow split window (<= 900px): header wraps instead of hiding buttons. */
+@media (max-width: 900px) {
+  .header {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    overflow: visible;
+  }
+  .htext {
+    flex: 1 1 100%;
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .hright {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 3px;
+    min-width: 0;
+  }
+  .hright .confirm {
+    white-space: normal;
+  }
+  /* party list beside reward / shop: let the HP bar drop to a second line */
+  .mini {
+    white-space: normal;
+  }
+  .mini-row {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  /* start screen: the grid column must be allowed to shrink; wide tables scroll inside their box */
+  .home-grid > * {
+    min-width: 0;
+  }
+  .box.rooms {
+    overflow-x: auto;
+  }
+}
+
+/* Small window / phone (<= 760px): one column everywhere. */
+@media (max-width: 760px) {
+  .panel,
+  .panel.wide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .card-actions {
+    flex-wrap: wrap;
+  }
+  .stall {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bag-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aunit .anext .intent {
+    white-space: normal;
+  }
+}
+
+/* Phone width (<= 480px). */
+@media (max-width: 480px) {
+  .term {
+    padding: 4px 6px;
+  }
+  .hright {
+    gap: 4px;
+  }
+  .rname {
+    max-width: 16ch;
+    display: inline-block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
+  /* create-room form: label above the field */
+  .box .row {
+    gap: 4px;
+  }
+  .box .lbl {
+    width: 100%;
+  }
+  .box .row.desc {
+    padding-left: 0;
+  }
+  .home-top .langpick {
+    margin-left: 0;
+  }
+  /* reward cards: compact rows (small picture left, text right) */
+  .cards3 {
+    gap: 8px;
+    margin: 6px 0 8px;
+  }
+  .rcard {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 2px;
+    align-items: start;
+    padding: 8px;
+  }
+  .rcard > .rimg,
+  .rcard > .ricon {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: 76px;
+    height: 76px;
+    aspect-ratio: auto;
+  }
+  .rcard > .rmeta,
+  .rcard > .rtitle,
+  .rcard > .rdesc {
+    grid-column: 2;
+  }
+  .rcard:hover,
+  .rcard:focus-visible {
+    transform: none;
+  }
+  .rdesc {
+    font-size: 12px;
+  }
+  /* shop: shorter banner, tighter stall cards */
+  .shop-banner {
+    aspect-ratio: 16 / 7;
+  }
+  .shop-greet {
+    left: 10px;
+    right: 10px;
+    bottom: 8px;
+    font-size: 12px;
+  }
+  .scard {
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 6px;
+  }
+  .simg {
+    width: 48px;
+    height: 40px;
+  }
+  /* ART stage: smaller frame so 4 heroes and 3 monsters still fit */
+  .art-stage {
+    gap: 8px;
+    min-height: 220px;
+    padding: 10px 8px 8px;
+  }
+  .art-side {
+    gap: 4px;
+  }
+  .aunit .anext {
+    font-size: 9px;
+  }
+  .aunit .anext .intent {
+    padding: 0 2px;
+    line-height: 1.15;
+  }
+  .aunit .anext .intent .ik {
+    display: none;
+  }
+  .aunit .ainfo .bar {
+    overflow: hidden;
+  }
+  .aunit .ainfo .bar .bl {
+    white-space: nowrap;
+    padding-left: 2px;
+    font-size: 8px;
+  }
+  .bag {
+    padding: 6px;
+  }
+}
+
+/* ---------------------------------------------------------- v1.0: private room badges, shift join */
+.lock-badge {
+  font-size: 11px;
+}
+.priv-badge {
+  color: var(--yellow);
+  font-size: 11px;
+}
+.act.shift-btn {
+  color: var(--cyan);
+  border-color: var(--cyan);
+}
+.row-pass {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.row-pass .field {
+  width: 130px;
+}
+.join-pass {
+  width: 100px;
+}

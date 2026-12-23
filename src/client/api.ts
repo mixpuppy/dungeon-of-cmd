@@ -1,5 +1,5 @@
 import type { Action } from '../engine/types';
-import type { ChatMsg, CreateRoomReq, HallEntry, JoinRes, LobbyReq, Notice, RoomListItem, RoomStatus, RoomView, SpectatorView } from '../shared/api';
+import type { ChatMsg, CreateRoomReq, JoinReq, HallEntry, JoinRes, LobbyReq, Notice, RoomListItem, RoomStatus, RoomView, SpectatorView } from '../shared/api';
 
 async function call<T>(method: string, url: string, token?: string, body?: unknown, adminKey?: string): Promise<T> {
   const headers: Record<string, string> = {};
@@ -14,13 +14,14 @@ async function call<T>(method: string, url: string, token?: string, body?: unkno
 
 export const api = {
   create: (req: CreateRoomReq) => call<JoinRes>('POST', '/api/rooms', undefined, req),
-  join: (code: string, nickname: string) => call<JoinRes>('POST', `/api/rooms/${code}/join`, undefined, { nickname }),
+  join: (code: string, nickname: string, opts: Omit<JoinReq, 'nickname'> = {}) => call<JoinRes>('POST', `/api/rooms/${code}/join`, undefined, { nickname, ...opts }),
   state: (code: string, token: string) => call<RoomView>('GET', `/api/rooms/${code}/state`, token),
   lobby: (code: string, token: string, req: LobbyReq) => call<{ ok: true }>('POST', `/api/rooms/${code}/lobby`, token, req),
   act: (code: string, token: string, action: Action) => call<{ ok: true; resolved: boolean }>('POST', `/api/rooms/${code}/act`, token, { action }),
   undo: (code: string, token: string) => call<{ ok: true }>('POST', `/api/rooms/${code}/undo`, token, {}),
   hall: () => call<HallEntry[]>('GET', '/api/hall'),
-  rooms: () => call<RoomListItem[]>('GET', '/api/rooms'),
+  /** with an admin key, private rooms are listed too */
+  rooms: (adminKey?: string | null) => call<RoomListItem[]>('GET', '/api/rooms', undefined, undefined, adminKey ?? undefined),
   chat: (code: string, token: string, text: string) => call<{ ok: true; chat: ChatMsg }>('POST', `/api/rooms/${code}/chat`, token, { text }),
   leave: (code: string, token: string) => call<{ ok: true; status: RoomStatus }>('POST', `/api/rooms/${code}/leave`, token, {}),
 };

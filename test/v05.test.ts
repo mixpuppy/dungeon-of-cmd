@@ -116,6 +116,9 @@ describe('GET /api/rooms and room names', () => {
       floor: null,
       createdAt: expect.any(Number),
       solo: false,
+      joinable: false,
+      locked: false,
+      isPrivate: false,
     });
     expect(list[0]).toMatchObject({ status: 'running', activePlayers: 2, maxPlayers: 2, hostNickname: 'lee', floor: 1, timeoutPolicy: '10m', businessHoursOnly: false });
   });

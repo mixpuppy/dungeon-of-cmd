@@ -62,6 +62,8 @@ export interface PlayerState {
   alive: boolean;
   /** left the run for good (multiplayer): excluded from combat, votes and rewards */
   left?: boolean;
+  /** log seq when the hero left (earliest leaver is handed over first) */
+  leftAt?: number;
   afk: number;
   flags: PlayerFlags;
 }

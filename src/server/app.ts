@@ -3,7 +3,8 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ServerResponse } from 'node:http';
-import type { ActReq, CreateRoomReq, LobbyReq } from '../shared/api';
+import type { ActReq, CreateRoomReq, JoinReq, LobbyReq } from '../shared/api';
+import { RateLimiter, type RateBucket } from './ratelimit';
 import type { Notice } from '../shared/api';
 import { checkAdminKey, cleanChat, cleanNotice, resolveAdminKey } from './admin';
 import { openDb } from './db';
@@ -21,6 +22,10 @@ export interface AppOptions {
   retentionDays?: number;
   /** how often to prune old rooms (default 1 hour) */
   pruneMs?: number;
+  /** per-IP request limits (default on; off under Vitest, or with RATE_LIMIT=off) */
+  rateLimit?: boolean;
+  /** max lobby + running rooms (default MAX_ACTIVE_ROOMS env, else 50) */
+  maxActiveRooms?: number;
 }
 
 export function buildApp(opts: AppOptions) {
@@ -39,6 +44,15 @@ export function buildApp(opts: AppOptions) {
   };
   const notify = (code: string) => send(code, 'update', { t: Date.now() });
   const rooms = new RoomService(db, notify);
+  if (opts.maxActiveRooms) rooms.maxActiveRooms = opts.maxActiveRooms;
+  const limitOn = opts.rateLimit ?? (!process.env.VITEST && process.env.RATE_LIMIT !== 'off');
+  const limiter = new RateLimiter();
+  /** Throws 429 when this IP went over the bucket's per-minute limit. */
+  const limit = (req: FastifyRequest, bucket: RateBucket) => {
+    if (!limitOn) return;
+    const wait = limiter.take(bucket, req.ip);
+    if (wait) throw new HttpError(429, `Too many requests. Try again in ${wait}s.`);
+  };
 
   const openStream = (req: FastifyRequest, reply: FastifyReply, set: Set<ServerResponse>, onClose: () => void) => {
     reply.hijack();
@@ -141,11 +155,17 @@ export function buildApp(opts: AppOptions) {
   /** Start-screen stream: only broadcast notices go through here. */
   app.get('/api/events', (req: FastifyRequest, reply: FastifyReply) => openStream(req, reply, lobbyStreams, () => {}));
 
-  app.get('/api/rooms', async () => rooms.list());
-  app.post('/api/rooms', async (req) => rooms.createRoom((req.body ?? {}) as CreateRoomReq));
+  // Admins (valid key) also see private rooms, marked isPrivate.
+  app.get('/api/rooms', async (req) => rooms.list(50, checkAdminKey(adminKey, adminKeyOf(req))));
+  app.post('/api/rooms', async (req) => {
+    limit(req, 'create');
+    return rooms.createRoom((req.body ?? {}) as CreateRoomReq);
+  });
   app.post('/api/rooms/:code/join', async (req) => {
+    limit(req, 'join');
     const { code } = req.params as { code: string };
-    return rooms.joinRoom(code, ((req.body ?? {}) as { nickname?: string }).nickname ?? '');
+    const b = (req.body ?? {}) as Partial<JoinReq>;
+    return rooms.joinRoom(code, b.nickname ?? '', { passcode: b.passcode, cls: b.cls });
   });
   app.get('/api/rooms/:code/state', async (req) => rooms.view((req.params as { code: string }).code, token(req)));
   app.post('/api/rooms/:code/lobby', async (req) => {
@@ -158,6 +178,7 @@ export function buildApp(opts: AppOptions) {
     return { ok: true };
   });
   app.post('/api/rooms/:code/chat', async (req) => {
+    limit(req, 'chat');
     const code = (req.params as { code: string }).code;
     const c = rooms.addChat(code, token(req), cleanChat(((req.body ?? {}) as { text?: string }).text));
     send(code.toUpperCase(), 'chat', c);
