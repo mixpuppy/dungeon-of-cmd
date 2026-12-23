@@ -47,7 +47,7 @@ function rollRarity(rng: Rng, min: Rarity): Rarity {
   return rank[base] >= rank[min] ? base : min;
 }
 
-function pickEquipment(rng: Rng, p: PlayerState, kind: 'gear' | 'relic', rarity: Rarity, exclude: string[]): string | null {
+export function pickEquipment(rng: Rng, p: PlayerState, kind: 'gear' | 'relic', rarity: Rarity, exclude: string[]): string | null {
   const table = kind === 'gear' ? GEAR : RELICS;
   const owned = kind === 'gear' ? p.gear : p.relics;
   for (const r of [rarity, 'rare', 'common'] as Rarity[]) {

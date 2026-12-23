@@ -3,7 +3,7 @@ import { CLASSES, CONSUMABLES, GEAR, RELICS, ZONE_NAMES, nodeLabel, findNode } f
 import type { LogEvent, RunState } from '../engine/types';
 import type { ChatMsg, KickedEvent, RoomView, Notice } from '../shared/api';
 import { api, getToken, setToken, store, adminApi } from './api';
-import { FakeBuildLog } from './fakelog';
+import { BOSS_PRESETS, BossScreen, bossTitle, getBossPreset, parseBossPreset, setBossPreset, type BossPreset } from './boss';
 import { hintsFor } from './hints';
 import { ActionBar, HudArena, MapGraph, type FloatNum, type TargetMode } from './hud';
 import { AnnounceBar, KickButton, SpectatorBar } from './adminui';
@@ -107,11 +107,12 @@ export function App() {
   const [flash, setFlash] = useState<Flash>({});
   const [lines, setLines] = useState<Line[]>(() => [
     localLine('INFO', 'C:\\dungeon> cmd --version'),
-    localLine('INFO', 'Dungeon of CMD 0.8.1'),
+    localLine('INFO', 'Dungeon of CMD 0.9.0'),
     localLine('DIM', 'Type help for commands. Esc Esc hides everything instantly.'),
   ]);
   const [input, setInput] = useState('');
   const [disguised, setDisguised] = useState(false);
+  const [bossPreset, setBossPresetState] = useState<BossPreset>(() => getBossPreset());
   const [playing, setPlaying] = useState(false);
   const [lang, setLangState] = useState<Lang>(getLang());
   const [mode, setMode] = useState<ViewMode>(() => {
@@ -225,6 +226,15 @@ export function App() {
       setLang(l);
       setLangState(l);
       if (announce) print('OK', l === 'ko' ? 'Language: Korean' : 'Language: English');
+    },
+    [print],
+  );
+
+  const changeBossPreset = useCallback(
+    (p: BossPreset) => {
+      setBossPreset(p);
+      setBossPresetState(p);
+      print('OK', L(`Boss key screen: ${p}. Press Esc Esc to try it.`, `보스 키 화면: ${p}. Esc 두 번으로 확인해 보세요.`));
     },
     [print],
   );
@@ -499,9 +509,9 @@ export function App() {
   const myTurn = !!view && view.room.status === 'running' && view.pending.includes(view.me.id) && !view.submitted.includes(view.me.id);
   useEffect(() => {
     const base = view ? `cmd -- build #${view.room.runNo}` : 'cmd -- build';
-    document.title = myTurn ? `(1) ${base}` : base;
+    document.title = disguised ? bossTitle(bossPreset, base) : myTurn ? `(1) ${base}` : base;
     setFavicon(myTurn && !disguised);
-  }, [myTurn, view, disguised]);
+  }, [myTurn, view, disguised, bossPreset]);
 
   useEffect(() => {
     if (!view?.state) return;
@@ -771,6 +781,16 @@ export function App() {
         case 'boss':
           setDisguised(true);
           break;
+        case 'bossmode': {
+          if (!args[0]) {
+            print('INFO', L(`Boss key screen: ${bossPreset} (choose: ${BOSS_PRESETS.join(' | ')})`, `보스 키 화면: ${bossPreset} (선택: ${BOSS_PRESETS.join(' | ')})`));
+            break;
+          }
+          const p = parseBossPreset(args[0]);
+          if (!p) return print('ERROR', L(`Usage: bossmode ${BOSS_PRESETS.join(' | ')}`, `사용법: bossmode ${BOSS_PRESETS.join(' | ')}`));
+          changeBossPreset(p);
+          break;
+        }
         case 'lang': {
           const a = (args[0] ?? '').toLowerCase();
           const l: Lang = a === 'ko' || a === 'kr' || a === 'korean' ? 'ko' : a === 'en' || a === 'english' ? 'en' : getLang() === 'en' ? 'ko' : 'en';
@@ -871,7 +891,7 @@ export function App() {
         }
       }
     },
-    [print, goHome, enterRoom, changeLang, changeView, hud, mode, session, leaveRoom, announce, watchRoom, adminCall],
+    [print, goHome, enterRoom, changeLang, changeView, hud, mode, session, leaveRoom, announce, watchRoom, adminCall, bossPreset, changeBossPreset],
   );
 
   const submit = useCallback(
@@ -1067,7 +1087,7 @@ export function App() {
     [target, submit, pick],
   );
 
-  if (disguised) return <FakeBuildLog />;
+  if (disguised) return <BossScreen preset={bossPreset} />;
 
   const s = shown ?? view?.state ?? null;
   const hints = hintsFor(view, urlCode);
@@ -1163,6 +1183,8 @@ export function App() {
             onCreate={createFromForm}
             onJoin={joinFromHome}
             onResume={enterRoom}
+            bossPreset={bossPreset}
+            onBossPreset={changeBossPreset}
             admin={
               adminKey
                 ? {
@@ -1455,6 +1477,7 @@ function baseHelp(v: RoomView | null): string[] {
     L('  notify on|off   desktop alerts', '  notify on|off   데스크톱 알림'),
     L('  boss / Esc Esc  boss key', '  boss / Esc Esc  보스 키'),
     L('  say <text>      party chat (also: c <text>)', '  say <메시지>     파티 채팅 (c <메시지>도 가능)'),
+    L('  bossmode ci|monitor|ide  boss key screen', '  bossmode ci|monitor|ide  보스 키 화면 종류'),
     L('  home            back to the start screen (the room stays)', '  home            시작 화면으로 (방은 유지)'),
     L('  leave -y        leave the run for good', '  leave -y        게임에서 완전히 나가기 (상점에선 leave = 상점 나가기)'),
   ];
@@ -1490,7 +1513,7 @@ function complete(input: string, v: RoomView | null, urlCode: string | null): { 
   const last = parts[parts.length - 1].toLowerCase();
   const pool = new Set<string>();
   for (const h of hintsFor(v, urlCode)) pool.add(h.cmd.split(' ')[0]);
-  ['help', 'plan', 'map', 'bag', 'inv', 'me', 'notify', 'boss', 'undo', 'idle', 'lang', 'view', 'say'].forEach((c) => pool.add(c));
+  ['help', 'plan', 'map', 'bag', 'inv', 'me', 'notify', 'boss', 'undo', 'idle', 'lang', 'view', 'say', 'bossmode'].forEach((c) => pool.add(c));
   if (parts.length > 1) {
     pool.clear();
     v?.state?.enemies.filter((e) => e.alive).forEach((e) => pool.add(e.uid));

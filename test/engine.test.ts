@@ -330,3 +330,192 @@ describe('full runs end to end (bot players)', () => {
     expect(s.enemies[0].intent?.hidden).toBe(true);
   });
 });
+
+// ---------------------------------------------------------------- v0.9 content
+
+import { bossFor, CURSED_RELEASE, MONSTERS as MON } from '../src/engine/data/monsters';
+import { EVENTS, GEAR, RELICS, applyRelic, skillMpCost } from '../src/engine';
+
+function forceIntent(s: RunState, uid: string, actionId: string, targets: string[]) {
+  const e = s.enemies.find((x) => x.uid === uid)!;
+  const a = MON[e.kind].actions.find((x) => x.id === actionId)!;
+  e.intent = { actionId, name: a.name, targets, est: 0 };
+  e.secondary = null;
+  return e;
+}
+
+describe('v0.9 Death Knight (floor 2 boss)', () => {
+  it('floor 2 is guarded by the Death Knight, immune to stun', () => {
+    expect(bossFor(2).kind).toBe('death_knight');
+    expect(MON.death_knight.immune).toContain('STUN');
+    expect(MON.death_knight.actions.map((a) => a.id)).toEqual(['RUNE_CLEAVE', 'SOUL_SHIELD', 'GRAVE_NOVA', 'DEATH_GRIP', 'CURSED_EXECUTION']);
+    const s = fight(['debuffer', 'tank'], 'boss', 2);
+    const dk = s.enemies[0];
+    expect(dk.kind).toBe('death_knight');
+    expect(s.log.some((e) => e.text.startsWith('!!! BOSS: Death Knight'))).toBe(true);
+    resolveCombatTurn(s, { p1: { type: 'skill', slot: 3, target: dk.uid }, p2: { type: 'def' } });
+    expect(dk.statuses.some((st) => st.id === 'STUN')).toBe(false);
+    expect(s.log.some((e) => e.text.includes('resists the stun'))).toBe(true);
+  });
+
+  it('Rune Cleave leaves VULNERABLE; Grave Nova hits everyone and WEAKENS', () => {
+    const s = fight(['tank', 'dealer'], 'boss', 2);
+    forceIntent(s, 'e1', 'RUNE_CLEAVE', ['p2']);
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    expect(s.players[1].statuses.some((st) => st.id === 'VULNERABLE')).toBe(true);
+    for (const p of s.players) p.hp = p.maxHp;
+    forceIntent(s, 'e1', 'GRAVE_NOVA', ['p1', 'p2']);
+    const hp = s.players.map((p) => p.hp);
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    s.players.forEach((p, i) => {
+      expect(p.hp).toBeLessThan(hp[i]);
+      expect(p.statuses.some((st) => st.id === 'WEAK')).toBe(true);
+    });
+  });
+
+  it('Soul Shield: the shield soaks damage first and THORNS pricks the attacker', () => {
+    const s = fight(['dealer', 'tank'], 'boss', 2);
+    const dk = forceIntent(s, 'e1', 'SOUL_SHIELD', []);
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    expect(dk.shield).toBe(Math.round(dk.maxHp * 0.1));
+    expect(dk.statuses.some((st) => st.id === 'THORNS')).toBe(true);
+    const hpBefore = dk.hp;
+    const meBefore = s.players[0].hp;
+    forceIntent(s, 'e1', 'RUNE_CLEAVE', ['p2']);
+    resolveCombatTurn(s, { p1: { type: 'atk', target: dk.uid }, p2: { type: 'def' } });
+    expect(dk.shield).toBeLessThan(Math.round(dk.maxHp * 0.1));
+    expect(dk.hp).toBe(hpBefore); // all soaked by the shield
+    expect(s.players[0].hp).toBeLessThan(meBefore);
+    expect(s.log.some((e) => e.text.includes('is pricked by <THORNS>'))).toBe(true);
+  });
+
+  it('Death Grip heals the knight for 30% of the damage dealt and never repeats', () => {
+    const s = fight(['tank', 'dealer'], 'boss', 2);
+    const dk = forceIntent(s, 'e1', 'DEATH_GRIP', ['p2']);
+    dk.hp = dk.maxHp - 200;
+    const before = dk.hp;
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    const line = s.log.find((e) => / drains (\d+) HP$/.test(e.text))!;
+    const gained = Number(/ drains (\d+) HP$/.exec(line.text)![1]);
+    expect(gained).toBeGreaterThan(0);
+    expect(dk.hp).toBe(before + gained);
+    expect(dk.intent?.actionId).not.toBe('DEATH_GRIP');
+  });
+
+  it('Cursed Execution: only below 50%, 2 turns of charge, interruptible (lower bar solo)', () => {
+    const s = fight(['tank', 'dealer'], 'boss', 2);
+    const dk = s.enemies[0];
+    for (let t = 0; t < 25; t++) {
+      expect(dk.intent?.actionId).not.toBe('CURSED_EXECUTION');
+      for (const p of s.players) p.hp = p.maxHp;
+      dk.hp = dk.maxHp;
+      resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    }
+    dk.hp = Math.round(dk.maxHp * 0.4);
+    dk.cooldowns = {};
+    forceIntent(s, 'e1', 'CURSED_EXECUTION', []);
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    expect(dk.charge?.act).toBe('CURSED_EXECUTION');
+    expect(dk.charge?.need).toBe(CURSED_RELEASE.need);
+    expect(dk.intent?.name).toBe('Charging Cursed Execution');
+    expect(s.log.some((e) => e.text.includes('enters PHASE 2'))).toBe(true);
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    expect(dk.intent?.actionId).toBe(CURSED_RELEASE.id);
+    expect(dk.intent?.targets).toHaveLength(1);
+    resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+    expect(s.log.some((e) => /unleashes CURSED EXECUTION on @/.test(e.text))).toBe(true);
+    expect(dk.charge).toBeNull();
+
+    // solo: lower bar, and enough damage cancels it
+    const o = fight(['dealer'], 'boss', 2);
+    const k = o.enemies[0];
+    k.hp = Math.round(k.maxHp * 0.4);
+    forceIntent(o, 'e1', 'CURSED_EXECUTION', []);
+    resolveCombatTurn(o, { p1: { type: 'def' } });
+    expect(k.charge?.need).toBe(CURSED_RELEASE.needSolo);
+    k.charge!.dmg = k.charge!.need - 1;
+    o.players[0].hp = o.players[0].maxHp;
+    resolveCombatTurn(o, { p1: { type: 'atk', target: k.uid } });
+    expect(k.charge).toBeNull();
+    expect(o.log.some((e) => e.text.includes('Cursed Execution canceled!'))).toBe(true);
+  });
+});
+
+describe('v0.9 content pool', () => {
+  it('20+ events and 35+ gear and relics', () => {
+    expect(EVENTS.length).toBeGreaterThanOrEqual(20);
+    expect(Object.keys(GEAR).length + Object.keys(RELICS).length).toBeGreaterThanOrEqual(35);
+    expect(new Set(EVENTS.map((e) => e.id)).size).toBe(EVENTS.length);
+  });
+
+  it('every option of every event resolves and leaves a non-default result', () => {
+    for (const ev of EVENTS) {
+      for (let c = 1; c <= ev.options.length; c++) {
+        let s = run(['dealer'], 3);
+        s.players[0].gold = 200;
+        s.phase = 'event';
+        s.nodeId = `ev-${ev.id}`;
+        s.nodeType = ev.trap ? 'trap' : 'event';
+        s.event = { id: ev.id, title: ev.title, text: ev.text, options: ev.options };
+        s = resolvePhase(s, subs({ p1: { type: 'choose', choice: c } }));
+        const tail = s.log.slice(-6).map((e) => e.text);
+        const nothing = /^(Walk away|Leave it|Decline|Burn the contract|Ignore it|Leave them)$/.test(ev.options[c - 1].label);
+        if (!nothing) expect(tail.some((t) => t.includes('moves on.')), `${ev.id}:${c}`).toBe(false);
+      }
+    }
+  });
+
+  it('relics: shield at the start, poison on attack, cheaper skills, heal on kill', () => {
+    const s = run(['dealer'], 5);
+    const p = s.players[0];
+    for (const id of ['warding_charm', 'venom_vial', 'mana_lens', 'soul_harvester']) applyRelic(p, id);
+    s.nodeId = 'r1';
+    s.nodeType = 'combat';
+    startCombat(s, 'combat', 'r1');
+    expect(p.shield).toBe(15);
+    const plain = run(['dealer'], 5).players[0];
+    expect(skillMpCost(p, 1)).toBe(Math.max(0, skillMpCost(plain, 1) - 1));
+    const e = s.enemies[0];
+    e.hp = e.maxHp;
+    resolveCombatTurn(s, { p1: { type: 'atk', target: e.uid } });
+    expect(e.statuses.some((st) => st.id === 'POISON') || !e.alive).toBe(true);
+    const t = s.enemies.find((x) => x.alive)!;
+    t.hp = 1;
+    p.hp = 10;
+    resolveCombatTurn(s, { p1: { type: 'atk', target: t.uid } });
+    expect(s.log.some((l) => l.text.includes('[Soul Harvester]'))).toBe(true);
+  });
+
+  it('Glass Cannon hits harder and takes more; Iron Will takes less; Blood Chalice heals', () => {
+    const dmgTaken = (relic: string | null) => {
+      const s = fight(['tank', 'dealer'], 'combat', 1, 9);
+      if (relic) applyRelic(s.players[1], relic);
+      const e = s.enemies[0];
+      e.intent = { actionId: MON[e.kind].actions[0].id, name: MON[e.kind].actions[0].name, targets: ['p2'], est: 0 };
+      for (const x of s.enemies.slice(1)) x.intent = null;
+      e.atk = 60;
+      e.hp = e.maxHp = 9999;
+      s.players[1].maxHp = s.players[1].hp = 500;
+      const hp = s.players[1].hp;
+      resolveCombatTurn(s, { p1: { type: 'def' }, p2: { type: 'def' } });
+      return hp - s.players[1].hp;
+    };
+    const base = dmgTaken(null);
+    expect(dmgTaken('glass_cannon')).toBeGreaterThan(base);
+    expect(dmgTaken('iron_will')).toBeLessThan(base);
+
+    const dealt = (relic: string | null) => {
+      const s = fight(['dealer'], 'combat', 1, 11);
+      if (relic) applyRelic(s.players[0], relic);
+      for (const x of s.enemies) x.intent = null;
+      const e = s.enemies[0];
+      e.hp = e.maxHp = 9999;
+      s.players[0].crit = -1; // no crits
+      s.players[0].hp = 20;
+      resolveCombatTurn(s, { p1: { type: 'atk', target: e.uid } });
+      return { dmg: 9999 - e.hp, hp: s.players[0].hp };
+    };
+    expect(dealt('glass_cannon').dmg).toBeGreaterThan(dealt(null).dmg);
+    expect(dealt('blood_chalice').hp).toBeGreaterThan(20);
+  });
+});

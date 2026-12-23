@@ -164,7 +164,7 @@ export function buildApp(opts: AppOptions) {
     return { ok: true, chat: c };
   });
   app.post('/api/rooms/:code/leave', async (req) => rooms.leave((req.params as { code: string }).code, token(req)));
-  app.get('/api/hall', async () => rooms.hall());
+  app.get('/api/hall', async (req) => rooms.hall(Number((req.query as { limit?: string }).limit ?? 20)));
   app.get('/api/health', async () => ({ ok: true }));
 
   app.get('/api/rooms/:code/events', (req: FastifyRequest, reply: FastifyReply) => {

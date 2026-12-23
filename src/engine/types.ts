@@ -100,7 +100,10 @@ export interface EnemyState {
   revived: boolean;
   evading: number;
   enraged: boolean;
-  charge: { turns: number; dmg: number; need: number } | null;
+  /** `act`: id of the charge action (default BERSERK_CHARGE, the Orc Warlord's) */
+  charge: { turns: number; dmg: number; need: number; act?: string } | null;
+  /** damage absorbed before HP (Death Knight's Soul Shield); missing in old saves = 0 */
+  shield?: number;
   ritual: { turns: number; need: number; users: string[]; uses: number } | null;
   scouted: number; // turns of +30% crit taken
   deadAtTurn: number | null;

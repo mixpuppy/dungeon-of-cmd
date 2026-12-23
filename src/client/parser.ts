@@ -27,7 +27,7 @@ const CLASS_ALIASES: Record<string, ClassId> = {
 };
 
 const DIFF: Record<string, Difficulty> = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD', nightmare: 'NIGHTMARE' };
-const LOCAL = new Set(['help', '?', 'clear', 'cls', 'notify', 'boss', 'hall', 'map', 'bag', 'inv', 'inventory', 'admin', 'ann', 'bc', 'watch', 'force', 'me', 'status', 'skills', 'leave', 'home', 'new', 'autohide', 'resume', 'lang', 'view']);
+const LOCAL = new Set(['help', '?', 'clear', 'cls', 'notify', 'boss', 'hall', 'map', 'bag', 'inv', 'inventory', 'admin', 'ann', 'bc', 'watch', 'force', 'me', 'status', 'skills', 'leave', 'home', 'new', 'autohide', 'resume', 'lang', 'view', 'bossmode']);
 
 export function parseCommand(raw: string, view: RoomView | null, urlCode: string | null): Parsed {
   const line = raw.trim();
@@ -215,5 +215,6 @@ export const HOME_HELP = [
   '  view art|hud|cli                            screen mode (painted / HUD / text only)',
   '  notify on|off                               desktop alerts',
   '  autohide on|off                             hide the game when the window loses focus',
-  '  boss  (or Esc Esc)                          boss key: switch to a fake build log',
+  '  bossmode ci|monitor|ide                     boss key screen (build log / monitoring / code editor)',
+  '  boss  (or Esc Esc)                          boss key: switch to the chosen cover screen',
 ];

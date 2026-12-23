@@ -1,6 +1,6 @@
 import { CLASSES, skillCooldown, skillCost, skillPowerMul } from './data/classes';
 import { CONSUMABLES } from './data/items';
-import { bossFor, MONSTERS, type MonsterAction, type MonsterDef } from './data/monsters';
+import { BERSERK_RELEASE, bossFor, MONSTERS, type ChargeRelease, type MonsterAction, type MonsterDef } from './data/monsters';
 import { stream, type Rng } from './rng';
 import {
   aoeScale,
@@ -81,6 +81,19 @@ function reduction(def: number): number {
   return def / (def + 50);
 }
 
+/** v0.9 relic numbers */
+export const WARDING_CHARM_SHIELD = 15;
+export const SOUL_HARVEST_HEAL = 6;
+export const BLOOD_CHALICE_LEECH = 0.2;
+/** Enemy THORNS: the attacker takes this fraction of the damage they dealt. */
+export const ENEMY_THORNS_PCT = 0.15;
+
+/** The blow a charging enemy will release (old saves only had the Orc Warlord's). */
+function chargeRelease(e: EnemyState): ChargeRelease {
+  const act = MONSTERS[e.kind]?.actions.find((a) => a.kind === 'charge' && (e.charge?.act ? a.id === e.charge.act : true));
+  return act?.release ?? BERSERK_RELEASE;
+}
+
 // ---------------------------------------------------------------- spawn
 
 function spawn(s: RunState, kind: string, opts: { hpMul?: number; atkMul?: number; name?: string; rng?: Rng } = {}): EnemyState {
@@ -117,6 +130,7 @@ function spawn(s: RunState, kind: string, opts: { hpMul?: number; atkMul?: numbe
     evading: 0,
     enraged: false,
     charge: null,
+    shield: 0,
     ritual: null,
     scouted: 0,
     deadAtTurn: null,
@@ -154,6 +168,8 @@ export function startCombat(s: RunState, type: NodeType, nodeId: string): void {
     p.mp = Math.max(p.mp, 5);
     p.flags = freshFlags(p.flags);
     if (p.alive && p.relics.includes('spiked_shield')) addStatus(s, p.statuses, 'THORNS', 2, { fresh: true });
+    if (p.alive && p.relics.includes('thorn_crown') && !hasStatus(p.statuses, 'THORNS')) addStatus(s, p.statuses, 'THORNS', 1, { fresh: true });
+    if (p.alive && p.relics.includes('warding_charm')) p.shield += WARDING_CHARM_SHIELD;
   }
   const n = partySize(s);
   if (type === 'boss') {
@@ -310,12 +326,14 @@ export function rollIntents(s: RunState): void {
     const def = MONSTERS[e.kind];
     const rng = stream(s.seed, 'intent', s.nodeId ?? '', s.turn, e.uid);
     if (e.charge) {
+      const rel = chargeRelease(e);
       if (e.charge.turns > 1) {
-        e.intent = { actionId: 'CHARGING', name: 'Charging Berserk Strike', targets: [], est: 0, charge: `${e.charge.dmg}/${e.charge.need}` };
+        e.intent = { actionId: 'CHARGING', name: `Charging ${rel.name}`, targets: [], est: 0, charge: `${e.charge.dmg}/${e.charge.need}` };
       } else {
-        const targets = alivePlayers(s).map((p) => p.id);
-        const est = estimate(s, e, { id: 'BERSERK_STRIKE', name: 'Berserk Strike', weight: 0, kind: 'aoe', power: 2.5 }, targets);
-        e.intent = { actionId: 'BERSERK_STRIKE', name: 'Berserk Strike', targets, est, charge: `${e.charge.dmg}/${e.charge.need}` };
+        const alive = alivePlayers(s);
+        const targets = rel.single ? [...alive].sort((a, b) => a.hp - b.hp || a.slot - b.slot).slice(0, 1).map((p) => p.id) : alive.map((p) => p.id);
+        const est = estimate(s, e, { id: rel.id, name: rel.name, weight: 0, kind: rel.single ? 'attack' : 'aoe', power: rel.power }, targets);
+        e.intent = { actionId: rel.id, name: rel.name, targets, est, charge: `${e.charge.dmg}/${e.charge.need}` };
       }
     } else if (e.ritual) {
       e.intent = {
@@ -408,8 +426,9 @@ function hitEnemy(s: RunState, p: PlayerState, e: EnemyState, power: number, rng
     p.flags.lastHitTurn = s.turn;
     raw *= 1 + 0.1 * passiveMul(s, p) * p.flags.comboStacks;
   }
+  if (p.relics.includes('glass_cannon')) raw *= 1.3;
   const crit = !o.noCrit && critRoll(s, p, e, rng);
-  if (crit) raw *= 1.5;
+  if (crit) raw *= p.relics.includes('assassin_mark') ? 1.75 : 1.5;
   raw *= 1 - reduction(enemyDef(e));
   const vuln = hasStatus(e.statuses, 'VULNERABLE');
   let vulnBonus = 0;
@@ -419,7 +438,13 @@ function hitEnemy(s: RunState, p: PlayerState, e: EnemyState, power: number, rng
     vulnBonus = raw - before;
   }
   let dmg = Math.max(1, Math.round(raw + (o.flat ?? 0)));
-  const actual = Math.min(dmg, e.hp);
+  // Enemy shield (Soul Shield) soaks damage first.
+  let soaked = 0;
+  if ((e.shield ?? 0) > 0) {
+    soaked = Math.min(e.shield!, dmg);
+    e.shield! -= soaked;
+  }
+  const actual = Math.min(dmg - soaked, e.hp);
   e.hp -= actual;
   s.combatStats[p.id].dmg += actual;
   s.stats[p.id].dmg += actual;
@@ -430,16 +455,26 @@ function hitEnemy(s: RunState, p: PlayerState, e: EnemyState, power: number, rng
   }
   if (e.charge) e.charge.dmg += actual;
   const combo = p.cls === 'dealer' && o.single && p.flags.comboStacks > 0 ? ` (combo x${p.flags.comboStacks})` : '';
-  log(s, crit ? 'OK' : 'INFO', `${tag(p)} >> [${o.label}] ──>>> ${etag(e)}  -${dmg} DMG${crit ? '  *CRIT!*' : ''}${combo}`, {
+  const soakTxt = soaked > 0 ? `  [SHIELD -${soaked}]` : '';
+  log(s, crit ? 'OK' : 'INFO', `${tag(p)} >> [${o.label}] ──>>> ${etag(e)}${soakTxt}  -${dmg - soaked} DMG${crit ? '  *CRIT!*' : ''}${combo}`, {
     fx: crit ? 'crit' : 'hit',
     target: e.uid,
     hp: [snapE(e)],
   });
   if (p.relics.includes('vampire_fang') && actual > 0) healPlayer(s, p, p, Math.max(1, Math.round(actual * 0.1)), 'Vampire Fang', true);
+  if (p.relics.includes('blood_chalice') && actual > 0) healPlayer(s, p, p, Math.max(1, Math.round(actual * BLOOD_CHALICE_LEECH)), 'Blood Chalice', true);
   if (e.charge && e.charge.dmg >= e.charge.need && e.hp > 0) {
+    const rel = chargeRelease(e);
     e.charge = null;
     e.intent = null;
-    log(s, 'OK', `[INTERRUPTED] ${etag(e)} loses its focus. Berserk Strike canceled!`, { fx: 'victory', target: e.uid });
+    log(s, 'OK', `[INTERRUPTED] ${etag(e)} loses its focus. ${rel.name} canceled!`, { fx: 'victory', target: e.uid });
+  }
+  // Enemy THORNS (Soul Shield): the attacker is pricked for part of the blow.
+  if (hasStatus(e.statuses, 'THORNS') && e.hp > 0 && p.alive && dmg > 0) {
+    const r = Math.max(1, Math.round(dmg * ENEMY_THORNS_PCT));
+    p.hp = Math.max(0, p.hp - r);
+    log(s, 'WARN', `${tag(p)} is pricked by <THORNS> -${r} HP`, { fx: 'hit', target: p.id, hp: [snapP(p)] });
+    checkPlayerHp(s, p);
   }
   if (e.hp <= 0) killEnemy(s, e, p, rng);
   dmg = actual;
@@ -460,6 +495,7 @@ function killEnemy(s: RunState, e: EnemyState, killer: PlayerState | null, rng: 
   e.deadAtTurn = s.turn;
   if (killer) s.stats[killer.id].kills += 1;
   log(s, 'OK', `[TERMINATED] ${etag(e)}`, { fx: 'kill', target: e.uid, hp: [snapE(e)] });
+  if (killer && killer.alive && killer.relics.includes('soul_harvester')) healPlayer(s, killer, killer, SOUL_HARVEST_HEAL, 'Soul Harvester');
   if (e.mutation === 'Volatile') {
     log(s, 'WARN', `${etag(e)} explodes!`);
     for (const p of alivePlayers(s)) hitPlayer(s, e, p, 0.5, rng, { aoe: true, label: 'Explosion' });
@@ -486,6 +522,8 @@ function hitPlayer(s: RunState, e: EnemyState, p: PlayerState, power: number, rn
   }
   raw *= 1 - reduction(playerDef(p));
   if (hasStatus(p.statuses, 'VULNERABLE')) raw *= 1.25;
+  if (p.relics.includes('iron_will')) raw *= 0.9;
+  if (p.relics.includes('glass_cannon')) raw *= 1.2;
   const thorns = hasStatus(p.statuses, 'THORNS');
   if (thorns) raw *= 0.7;
   if (p.flags.defending) raw *= 0.6;
@@ -524,7 +562,7 @@ function hitPlayer(s: RunState, e: EnemyState, p: PlayerState, power: number, rn
     hp: [snapP(p)],
   });
   if (thorns && e.alive) {
-    const r = Math.min(4, e.hp);
+    const r = Math.min(p.relics.includes('thorn_crown') ? 8 : 4, e.hp);
     e.hp -= r;
     s.combatStats[p.id].dmg += r;
     s.stats[p.id].dmg += r;
@@ -592,6 +630,7 @@ export function skillMpCost(p: PlayerState, slot: number): number {
   let c = skillCost(sk, p.skillLv[slot - 1]);
   if (hasStatus(p.statuses, 'WEAK')) c += 2;
   if (p.flags.focus && !(p.cls === 'dealer' && slot === 3)) c = Math.max(0, c - 1);
+  if (p.relics.includes('mana_lens')) c = Math.max(0, c - 1);
   if (hasStatus(p.statuses, 'BLESSED')) c = 0;
   return c;
 }
@@ -652,6 +691,10 @@ function doPlayerAction(s: RunState, p: PlayerState, a: CombatAction, rng: Rng):
     if (blessed) removeStatus(p.statuses, 'BLESSED');
     if (!e) return;
     hitEnemy(s, p, e, 1.0, rng, { label: 'Attack', blessed, single: true });
+    if (e.alive && p.relics.includes('venom_vial')) {
+      addStatus(s, e.statuses, 'POISON', 3, { stacks: 1, src: p.id });
+      log(s, 'INFO', `${etag(e)} is POISONED`, { fx: 'status', target: e.uid });
+    }
     return;
   }
   if (a.type === 'use') {
@@ -814,7 +857,7 @@ function doPlayerAction(s: RunState, p: PlayerState, a: CombatAction, rng: Rng):
       if (!e) break;
       hitEnemy(s, p, e, 0.6 * pm, rng, { label, skill: true, single: true });
       if (!e.alive) break;
-      if (e.boss) {
+      if (e.boss || MONSTERS[e.kind].immune?.includes('STUN')) {
         if (e.intent) e.intent.dampened = true;
         log(s, 'OK', `${etag(e)} resists the stun, but its next attack is weakened (-50%)`, { fx: 'status', target: e.uid });
       } else {
@@ -875,10 +918,18 @@ function doEnemyAction(s: RunState, e: EnemyState, it: Intent, rng: Rng): void {
     log(s, 'WARN', `${etag(e)} gathers rage... [${e.charge!.dmg}/${e.charge!.need} damage to interrupt]`, { target: e.uid });
     return;
   }
-  if (it.actionId === 'BERSERK_STRIKE') {
+  if (e.charge && it.actionId === chargeRelease(e).id) {
+    const rel = chargeRelease(e);
     e.charge = null;
-    log(s, 'ERROR', `>>> ${etag(e)} unleashes BERSERK STRIKE! <<<`, { fx: 'boss', target: e.uid });
-    for (const p of alivePlayers(s)) hitPlayer(s, e, p, 2.5, rng, { aoe: true, label: 'Berserk Strike' });
+    if (rel.single) {
+      const [p] = retarget(s, it.targets);
+      if (!p) return;
+      log(s, 'ERROR', `>>> ${etag(e)} unleashes ${rel.name.toUpperCase()} on ${tag(p)}! <<<`, { fx: 'boss', target: e.uid });
+      hitPlayer(s, e, p, rel.power, rng, { label: rel.name });
+    } else {
+      log(s, 'ERROR', `>>> ${etag(e)} unleashes ${rel.name.toUpperCase()}! <<<`, { fx: 'boss', target: e.uid });
+      for (const p of alivePlayers(s)) hitPlayer(s, e, p, rel.power, rng, { aoe: true, label: rel.name });
+    }
     return;
   }
   if (it.actionId === 'RITUAL_COUNTDOWN') {
@@ -918,7 +969,14 @@ function doEnemyAction(s: RunState, e: EnemyState, it: Intent, rng: Rng): void {
           log(s, 'INFO', `${etag(e)} >> [${name}] ──>>> ${tag(p)}  MISS`, { fx: 'miss', target: p.id });
           continue;
         }
-        hitPlayer(s, e, p, a.power ?? 1, rng, { label: name });
+        const dealt = hitPlayer(s, e, p, a.power ?? 1, rng, { label: name });
+        if (a.drainPct && dealt > 0 && e.alive) {
+          const gain = Math.min(e.maxHp - e.hp, Math.max(1, Math.round(dealt * a.drainPct)));
+          if (gain > 0) {
+            e.hp += gain;
+            log(s, 'WARN', `${etag(e)} drains ${gain} HP`, { fx: 'heal', target: e.uid, hp: [snapE(e)] });
+          }
+        }
         if (a.status && p.alive) applyEnemyStatus(s, p, a.status.id as 'WEAK', a.status.turns, a.status.stacks);
         if (a.kind === 'chain' && p.alive && p.hp <= p.maxHp / 2) {
           const next = alivePlayers(s).filter((q) => q.id !== p.id).sort((x, y) => Math.abs(x.slot - p.slot) - Math.abs(y.slot - p.slot))[0];
@@ -998,10 +1056,18 @@ function doEnemyAction(s: RunState, e: EnemyState, it: Intent, rng: Rng): void {
       }
       break;
     }
+    case 'ward': {
+      const amt = Math.round(e.maxHp * (a.shieldPct ?? 0.1));
+      e.shield = (e.shield ?? 0) + amt;
+      if (a.status) addStatus(s, e.statuses, a.status.id, a.status.turns, { fresh: true });
+      log(s, 'WARN', `${etag(e)} >> [${name}] [SHIELD +${amt}]${a.status ? ` and <${a.status.id}> (${a.status.turns}t)` : ''}`, { fx: 'shield', target: e.uid });
+      break;
+    }
     case 'charge': {
       const n = partySize(s);
-      const need = n <= 1 ? 35 : Math.round(60 * hpScale(n));
-      e.charge = { turns: 2, dmg: 0, need };
+      const rel = a.release ?? BERSERK_RELEASE;
+      const need = n <= 1 ? rel.needSolo : Math.round(rel.need * hpScale(n));
+      e.charge = { turns: 2, dmg: 0, need, act: a.id };
       log(s, 'ERROR', `${etag(e)} >> [${name}] starts charging! Deal ${need} damage in 2 turns to interrupt!`, { fx: 'boss', target: e.uid });
       break;
     }
@@ -1136,6 +1202,10 @@ function endOfTurn(s: RunState, rng: Rng): void {
       e.lastAction = e.intent.actionId;
       const a = MONSTERS[e.kind].actions.find((x) => x.id === e.intent!.actionId);
       e.lastHeavy = !!a?.heavy;
+    }
+    if (e.kind === 'death_knight' && !e.enraged && e.hp <= e.maxHp / 2) {
+      e.enraged = true;
+      log(s, 'ERROR', `${etag(e)} enters PHASE 2! Its runes burn black. [Cursed Execution unlocked]`, { fx: 'boss', target: e.uid });
     }
     if (e.kind === 'stone_golem' && !e.enraged && e.hp <= e.maxHp / 2) {
       e.enraged = true;

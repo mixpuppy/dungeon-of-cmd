@@ -19,10 +19,11 @@ const MONSTER_ART: Record<string, { src: string; scale: number; fly?: boolean }>
   stone_golem: { src: 'stone_golem', scale: 1.2 },
   gargoyle: { src: 'gargoyle', scale: 1.16 },
   orc_warlord: { src: 'orc_warlord', scale: 1.36 },
+  death_knight: { src: 'death_knight', scale: 1.38 },
   ancient_lich: { src: 'ancient_lich', scale: 1.4, fly: true },
 };
 
-export const ART_FILES = ['tank', 'dealer', 'healer', 'debuffer', 'goblin_raider', 'skeleton', 'giant_spider', 'shadow_bat', 'venom_slime', 'stone_golem', 'gargoyle', 'orc_warlord', 'ancient_lich'];
+export const ART_FILES = ['tank', 'dealer', 'healer', 'debuffer', 'goblin_raider', 'skeleton', 'giant_spider', 'shadow_bat', 'venom_slime', 'stone_golem', 'gargoyle', 'orc_warlord', 'death_knight', 'ancient_lich'];
 
 export function classArt(cls: ClassId): string {
   return `/art/${cls}.png`;

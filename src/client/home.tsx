@@ -3,6 +3,8 @@ import type { Difficulty } from '../engine/types';
 import { TIMEOUT_POLICIES, type RoomListItem, type TimeoutPolicy } from '../shared/api';
 import { allTokens, api, store } from './api';
 import { hasChosenLang, tr, ui, type Lang, type UiKey } from './i18n';
+import { BOSS_PRESETS, type BossPreset } from './boss';
+import { HallPanel, ht, type HallKey } from './hall';
 
 const DIFFS: Difficulty[] = ['EASY', 'NORMAL', 'HARD', 'NIGHTMARE'];
 const REFRESH_MS = 5000;
@@ -28,6 +30,8 @@ export function HomeScreen(props: {
   onCreate: (f: CreateForm) => Promise<void>;
   onJoin: (code: string, nickname: string) => Promise<void>;
   onResume: (code: string, token: string) => void;
+  bossPreset: BossPreset;
+  onBossPreset: (p: BossPreset) => void;
   /** admin only: present when this browser holds a verified admin key */
   admin?: {
     onWatch: (code: string) => void;
@@ -51,6 +55,11 @@ export function HomeScreen(props: {
   const nickRef = useRef<HTMLInputElement>(null);
   const [delAsk, setDelAsk] = useState<string | null>(null);
   const [bcText, setBcText] = useState('');
+  const [tab, setTab] = useState<'rooms' | 'hall'>(() => (store('cmd.homeTab') === 'hall' ? 'hall' : 'rooms'));
+  const pickTab = (t: 'rooms' | 'hall') => {
+    setTab(t);
+    store('cmd.homeTab', t === 'hall' ? 'hall' : null);
+  };
   const tokens = allTokens();
 
   const refresh = useCallback(async () => {
@@ -186,14 +195,24 @@ export function HomeScreen(props: {
           {notice && <div class="row notice">{notice}</div>}
         </section>
         <section class="box rooms">
-          <div class="box-h">
-            {ui('openRooms')}
-            <span class="dim"> ({ui('autoRefresh')})</span>
-            <button class="act small" onClick={refresh}>
-              {ui('refresh')}
+          <div class="box-h home-tabs">
+            <button class={`act tab ${tab === 'rooms' ? 'armed' : ''}`} onClick={() => pickTab('rooms')}>
+              {ui('openRooms')}
             </button>
+            <button class={`act tab hall-tab ${tab === 'hall' ? 'armed' : ''}`} onClick={() => pickTab('hall')}>
+              [{ht('title')}]
+            </button>
+            {tab === 'rooms' && (
+              <>
+                <span class="dim"> ({ui('autoRefresh')})</span>
+                <button class="act small" onClick={refresh}>
+                  {ui('refresh')}
+                </button>
+              </>
+            )}
           </div>
-          {props.admin && (
+          {tab === 'hall' && <HallPanel />}
+          {tab === 'rooms' && props.admin && (
             <div class="admin-bar">
               <span class="admin-tag">ADMIN</span>
               <input
@@ -226,8 +245,8 @@ export function HomeScreen(props: {
               </button>
             </div>
           )}
-          {rooms && rooms.length === 0 && <div class="dim pad">{ui('noRooms')}</div>}
-          {rooms && rooms.length > 0 && (
+          {tab === 'rooms' && rooms && rooms.length === 0 && <div class="dim pad">{ui('noRooms')}</div>}
+          {tab === 'rooms' && rooms && rooms.length > 0 && (
             <table class="rlist">
               <thead>
                 <tr>
@@ -311,6 +330,15 @@ export function HomeScreen(props: {
             </table>
           )}
         </section>
+      </div>
+      <div class="dim pad boss-pick">
+        {ht('bossKey')}:{' '}
+        {BOSS_PRESETS.map((p) => (
+          <button class={`act small ${props.bossPreset === p ? 'armed' : ''}`} onClick={() => props.onBossPreset(p)}>
+            {ht(`preset.${p}` as HallKey)}
+          </button>
+        ))}{' '}
+        <span class="dim">{ht('bossHint')}</span>
       </div>
       <div class="dim pad">{ui('cliTip')}</div>
     </div>
