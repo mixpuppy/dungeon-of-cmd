@@ -29,10 +29,14 @@ export function checkAdminKey(expected: string, given: string | undefined | null
 }
 
 /** Notice text: one line, no control characters or markup, at most 200 characters. */
-export function cleanNotice(text: unknown): string {
+export function cleanNotice(text: unknown, max = 200): string {
   return String(text ?? '')
     .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 200);
+    .slice(0, max);
 }
+
+/** Party chat: same cleaning as notices, at most CHAT_MAX characters. */
+export const CHAT_MAX = 120;
+export const cleanChat = (text: unknown): string => cleanNotice(text, CHAT_MAX);

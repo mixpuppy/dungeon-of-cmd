@@ -5,7 +5,7 @@ import type { HallEntry, RoomView } from '../shared/api';
 import { MapGraph } from './hud';
 import { tr } from './i18n';
 import { ClassIcon } from './icons';
-import { RewardCards, ShopStall, type PanelMode } from './stall';
+import { RewardCards, ShopStall, SpectatorPhase, type PanelMode } from './stall';
 
 export type Flash = Record<string, string>;
 export type HpOverride = Record<string, { hp: number; shield?: number }>;
@@ -176,13 +176,13 @@ export function PhasePanel(props: { view: RoomView; s: RunState; mode: PanelMode
     case 'reward':
       body = (
         <>
-          <RewardCards view={view} s={s} mode={mode} onPick={onPick} />
+          {view.spectator ? <SpectatorPhase view={view} s={s} mode={mode} /> : <RewardCards view={view} s={s} mode={mode} onPick={onPick} />}
           <LastFight s={s} />
         </>
       );
       break;
     case 'shop':
-      body = <ShopStall view={view} s={s} mode={mode} onPick={onPick} />;
+      body = view.spectator ? <SpectatorPhase view={view} s={s} mode={mode} /> : <ShopStall view={view} s={s} mode={mode} onPick={onPick} />;
       break;
     case 'event':
       body = (

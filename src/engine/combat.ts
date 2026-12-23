@@ -9,11 +9,13 @@ import {
   enemyAtkMul,
   enemyHpMul,
   FATIGUE_ATK,
+  FATIGUE_LOW_DAMAGE_BONUS,
   FATIGUE_TURN,
   FATIGUE_TURN_SOLO,
   SOLO_BOSS_HP,
   hpScale,
   multiTargets,
+  lowDamage,
   partyMods,
   zoneAtkMul,
   zoneHpMul,
@@ -63,7 +65,8 @@ function enemyAtk(s: RunState, e: EnemyState): number {
   return a;
 }
 function fatigueTurn(s: RunState): number {
-  return isSolo(s) ? FATIGUE_TURN_SOLO : FATIGUE_TURN;
+  if (isSolo(s)) return FATIGUE_TURN_SOLO;
+  return FATIGUE_TURN + (lowDamage(activePlayers(s).map((p) => p.cls)) ? FATIGUE_LOW_DAMAGE_BONUS : 0);
 }
 function enemyDef(e: EnemyState): number {
   return Math.max(0, e.def + e.buffs.def);
@@ -87,7 +90,7 @@ function spawn(s: RunState, kind: string, opts: { hpMul?: number; atkMul?: numbe
   const zoneM = def.tier === 'boss' ? 1 : zoneHpMul(s.zone);
   const zoneA = def.tier === 'boss' ? 1 : zoneAtkMul(s.zone);
   const hp = Math.max(1, Math.round(def.hp * zoneM * enemyHpMul(n, s.settings.difficulty, classes) * (opts.hpMul ?? 1)));
-  const atk = Math.max(1, Math.round(def.atk * zoneA * enemyAtkMul(n, s.settings.difficulty) * (opts.atkMul ?? 1)));
+  const atk = Math.max(1, Math.round(def.atk * zoneA * enemyAtkMul(n, s.settings.difficulty, classes) * (opts.atkMul ?? 1)));
   s.enemySeq += 1;
   const e: EnemyState = {
     uid: `e${s.enemySeq}`,

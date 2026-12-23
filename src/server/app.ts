@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ServerResponse } from 'node:http';
 import type { ActReq, CreateRoomReq, LobbyReq } from '../shared/api';
 import type { Notice } from '../shared/api';
-import { checkAdminKey, cleanNotice, resolveAdminKey } from './admin';
+import { checkAdminKey, cleanChat, cleanNotice, resolveAdminKey } from './admin';
 import { openDb } from './db';
 import { HttpError, retentionDays, RoomService } from './rooms';
 import { PRUNE_MS, startPruner, startScheduler, TICK_MS } from './scheduler';
@@ -113,7 +113,11 @@ export function buildApp(opts: AppOptions) {
     roomStream(code, req, reply);
   });
   app.post('/api/admin/rooms/:code/force-turn', async (req) => rooms.forceTurn(codeOf(req)));
-  app.post('/api/admin/rooms/:code/kick', async (req) => rooms.kick(codeOf(req), String(((req.body ?? {}) as { playerId?: string }).playerId ?? '')));
+  app.post('/api/admin/rooms/:code/kick', async (req) =>
+    rooms.kick(codeOf(req), String(((req.body ?? {}) as { playerId?: string }).playerId ?? ''), (code, playerId) =>
+      send(code, 'kicked', { type: 'kicked', playerId }),
+    ),
+  );
   app.post('/api/admin/rooms/:code/announce', async (req, reply) => {
     const text = cleanNotice(((req.body ?? {}) as { message?: string }).message);
     if (!text) return reply.status(400).send({ error: 'Message is empty.' });
@@ -152,6 +156,12 @@ export function buildApp(opts: AppOptions) {
   app.post('/api/rooms/:code/undo', async (req) => {
     rooms.undo((req.params as { code: string }).code, token(req));
     return { ok: true };
+  });
+  app.post('/api/rooms/:code/chat', async (req) => {
+    const code = (req.params as { code: string }).code;
+    const c = rooms.addChat(code, token(req), cleanChat(((req.body ?? {}) as { text?: string }).text));
+    send(code.toUpperCase(), 'chat', c);
+    return { ok: true, chat: c };
   });
   app.post('/api/rooms/:code/leave', async (req) => rooms.leave((req.params as { code: string }).code, token(req)));
   app.get('/api/hall', async () => rooms.hall());

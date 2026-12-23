@@ -4,7 +4,7 @@ import { CONSUMABLES, CONSUMABLE_IDS } from './data/items';
 import { ZONE_NAMES } from './data/monsters';
 import { findNode, generateZone } from './map';
 import { stream } from './rng';
-import { DIFFICULTIES, ROOM_CAMPFIRE_MUL, SOLO_VICTORY_HEAL } from './scaling';
+import { DIFFICULTIES, ROOM_CAMPFIRE_MUL, SHOP_REST_HEAL, SOLO_VICTORY_HEAL } from './scaling';
 import { freshFlags, resolveCombatTurn, skillMpCost, startCombat } from './combat';
 import { addItem, applyUpgrade, computeTitles, distributeFightRewards, generateShop, generateUpgrades } from './rewards';
 import type { Action, ClassId, CombatAction, Difficulty, PlayerState, RunState, Submission } from './types';
@@ -266,7 +266,7 @@ export function applyInstant(state: RunState, pid: string, a: Action): RunState 
     }
     case 'rest': {
       s.shopRested.push(pid);
-      const amt = Math.round(p.maxHp * 0.3 * DIFFICULTIES[s.settings.difficulty].heal);
+      const amt = Math.round(p.maxHp * SHOP_REST_HEAL * DIFFICULTIES[s.settings.difficulty].heal);
       const before = p.hp;
       p.hp = Math.min(p.maxHp, p.hp + amt);
       log(s, 'OK', `${tag(p)} rests at the shop. HP ${before} -> ${p.hp}`, { fx: 'heal', target: p.id, hp: [snapP(p)] });

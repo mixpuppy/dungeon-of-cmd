@@ -17,7 +17,7 @@ import {
   type RunState,
   type Submission,
 } from '../engine';
-import type { CreateRoomReq, HallEntry, IdlePolicy, JoinRes, LobbyReq, Notice, RoomListItem, RoomStatus, RoomView, SpectatorView, TimeoutPolicy } from '../shared/api';
+import type { ChatMsg, CreateRoomReq, HallEntry, IdlePolicy, JoinRes, LobbyReq, Notice, RoomListItem, RoomStatus, RoomView, SpectatorView, TimeoutPolicy } from '../shared/api';
 import type { DB } from './db';
 import { computeDeadline, normalizeTimeout } from './time';
 
@@ -73,6 +73,8 @@ export type Notify = (code: string) => void;
 /** How long a notice stays in a room view (late joiners still see a fresh notice). */
 export const NOTICE_TTL_MS = 30 * 60_000;
 const NOTICE_KEEP = 10;
+/** party chat lines kept per room (memory only) */
+const CHAT_KEEP = 30;
 
 /** Days to keep idle or finished rooms: ROOM_RETENTION_DAYS, default 7 (0 or less turns pruning off). */
 export function retentionDays(env: string | undefined = process.env.ROOM_RETENTION_DAYS): number {
@@ -85,6 +87,9 @@ export class RoomService {
   /** recent admin notices per room (memory only) */
   private notices = new Map<string, Notice[]>();
   private noticeSeq = 0;
+  /** recent party chat per room (memory only) */
+  private chats = new Map<string, ChatMsg[]>();
+  private chatSeq = 0;
 
   constructor(
     private db: DB,
@@ -352,13 +357,15 @@ export class RoomService {
   }
 
   /** Admin: remove a player exactly as if they had left (lobby seat freed / hero leaves the run). */
-  kick(code: string, playerId: string): { ok: true; status: RoomStatus } {
+  kick(code: string, playerId: string, beforeRemove: (roomCode: string, playerId: string) => void = () => {}): { ok: true; status: RoomStatus } {
     const tx = this.db.transaction(() => {
       const room = this.room(code);
       const p = this.db.prepare('SELECT * FROM players WHERE id = ? AND room_code = ?').get(String(playerId ?? ''), room.code) as PlayerRow | undefined;
       if (!p) throw new HttpError(404, 'No such player in this room.');
       if (p.token.startsWith('left:')) throw new HttpError(409, 'That player has already left.');
       if (room.status !== 'lobby' && room.status !== 'running') throw new HttpError(409, 'The run is over.');
+      // Tell the player first, so their client shows "removed by admin" instead of a token error.
+      beforeRemove(room.code, p.id);
       return this.removePlayer(room, p, true);
     });
     return { ok: true, status: tx() };
@@ -430,6 +437,7 @@ export class RoomService {
     const room = this.room(code);
     this.db.transaction(() => this.purgeRoom(room.code))();
     this.notices.delete(room.code);
+    this.chats.delete(room.code);
     return { ok: true, code: room.code };
   }
 
@@ -446,7 +454,10 @@ export class RoomService {
     this.db.transaction(() => {
       for (const c of codes) this.purgeRoom(c);
     })();
-    for (const c of codes) this.notices.delete(c);
+    for (const c of codes) {
+      this.notices.delete(c);
+      this.chats.delete(c);
+    }
     return codes;
   }
 
@@ -484,6 +495,7 @@ export class RoomService {
       deadline: room.deadline_at,
       serverTime: this.now(),
       notices: this.recentNotices(room.code),
+      chats: this.recentChats(room.code),
       spectator: true,
     };
   }
@@ -510,6 +522,20 @@ export class RoomService {
   recentNotices(code: string): Notice[] {
     const t = this.now();
     return (this.notices.get(code.toUpperCase()) ?? []).filter((n) => t - n.at < NOTICE_TTL_MS);
+  }
+
+  /** Party chat: any seated player (lobby or run). `text` must already be cleaned. */
+  addChat(code: string, token: string | undefined, text: string): ChatMsg {
+    const { room, me } = this.auth(code, token);
+    if (!text) throw new HttpError(400, 'Message is empty.');
+    this.chatSeq += 1;
+    const c: ChatMsg = { id: `c${this.now().toString(36)}${this.chatSeq}`, playerId: me.id, name: me.name, text, at: this.now() };
+    this.chats.set(room.code, [...(this.chats.get(room.code) ?? []), c].slice(-CHAT_KEEP));
+    return c;
+  }
+
+  recentChats(code: string): ChatMsg[] {
+    return this.chats.get(code.toUpperCase()) ?? [];
   }
 
   /** Codes of every lobby / running room. */
@@ -590,6 +616,7 @@ export class RoomService {
       deadline: room.deadline_at,
       serverTime: this.now(),
       notices: this.recentNotices(room.code),
+      chats: this.recentChats(room.code),
     };
   }
 

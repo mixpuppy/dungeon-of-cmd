@@ -1,3 +1,4 @@
+import { useState } from 'preact/hooks';
 import type { PlayerState, RunState, ShopEntry, UpgradeOption } from '../engine/types';
 import type { RoomView } from '../shared/api';
 import { tr, ui, type UiKey } from './i18n';
@@ -146,13 +147,15 @@ interface PickProps {
   s: RunState;
   mode: PanelMode;
   onPick: (text: string) => void;
+  /** admin spectator: show the cards, no buttons and no clicks */
+  readOnly?: boolean;
 }
 
 export function RewardCards(props: PickProps) {
-  const { view, s, mode, onPick } = props;
+  const { view, s, mode, onPick, readOnly } = props;
   const me = s.players.find((p) => p.id === view.me.id);
   const opts = s.rewards[view.me.id] ?? [];
-  const cmd = (c: string) => onPick(`!${c}`);
+  const cmd = (c: string) => !readOnly && onPick(`!${c}`);
   const canReroll = (s.rerolls[view.me.id] ?? 0) < 1 && (me?.gold ?? 0) >= 30;
   const rerolled = (s.rerolls[view.me.id] ?? 0) >= 1;
 
@@ -166,7 +169,7 @@ export function RewardCards(props: PickProps) {
     );
   }
 
-  const footer = (
+  const footer = readOnly ? null : (
     <div class="card-actions">
       <span class={`cbtn ${canReroll ? 'click' : 'off'}`} onClick={() => canReroll && cmd('reroll')}>
         {rerolled ? ui('rerolled') : ui('reroll')}
@@ -184,26 +187,28 @@ export function RewardCards(props: PickProps) {
     return (
       <div class="reward reward-cli">
         <div class="ph">
-          [ {tr('REWARD')} ] <span class="dim">{ui('pickHint')}</span>
+          [ {tr('REWARD')} ] <span class="dim">{readOnly ? ui('readOnly') : ui('pickHint')}</span>
         </div>
         <div class="ascii-cards">
           {opts.map((o, i) => (
-            <div class={`ascii-card click r-${o.rarity}`} onClick={() => cmd(`pick ${i + 1}`)}>
+            <div class={`ascii-card ${readOnly ? '' : 'click'} r-${o.rarity}`} onClick={() => cmd(`pick ${i + 1}`)}>
               <AsciiBox w={28} {...asciiCardParts(i + 1, rarLabel(o.rarity).toUpperCase(), kindLabel(o.kind), tr(o.name), tr(o.desc))} />
             </div>
           ))}
         </div>
-        <div class="opt">
-          <span class={`click cyan optbtn ${canReroll ? '' : 'off'}`} onClick={() => canReroll && cmd('reroll')}>
-            [reroll]
-          </span>
-          <span class="dim"> {ui('reroll')}</span>
-          {'   '}
-          <span class="click cyan optbtn" onClick={() => cmd('skip')}>
-            [skip]
-          </span>
-          <span class="dim"> {ui('skip')}</span>
-        </div>
+        {!readOnly && (
+          <div class="opt">
+            <span class={`click cyan optbtn ${canReroll ? '' : 'off'}`} onClick={() => canReroll && cmd('reroll')}>
+              [reroll]
+            </span>
+            <span class="dim"> {ui('reroll')}</span>
+            {'   '}
+            <span class="click cyan optbtn" onClick={() => cmd('skip')}>
+              [skip]
+            </span>
+            <span class="dim"> {ui('skip')}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -211,11 +216,11 @@ export function RewardCards(props: PickProps) {
   return (
     <div class={`reward reward-${mode}`}>
       <div class="ph">
-        [ {tr('REWARD')} ] <span class="dim">{ui('rewardTitle')}</span>
+        [ {tr('REWARD')} ] <span class="dim">{readOnly ? ui('readOnly') : ui('rewardTitle')}</span>
       </div>
       <div class="cards3">
         {opts.map((o, i) => (
-          <div class={`rcard r-${o.rarity}`} key={`${o.kind}:${o.id}:${i}`} onClick={() => cmd(`pick ${i + 1}`)} role="button" tabIndex={0}>
+          <div class={`rcard r-${o.rarity} ${readOnly ? 'ro' : ''}`} key={`${o.kind}:${o.id}:${i}`} onClick={() => cmd(`pick ${i + 1}`)} role="button" tabIndex={0}>
             <div class="rnum">[{i + 1}]</div>
             {mode === 'art' ? (
               <div class="rimg">
@@ -271,7 +276,7 @@ function blocked(e: ShopEntry, me: PlayerState | undefined, rested: boolean): st
 }
 
 export function ShopStall(props: PickProps) {
-  const { view, s, mode, onPick } = props;
+  const { view, s, mode, onPick, readOnly } = props;
   const me = s.players.find((p) => p.id === view.me.id);
   const live = s.shop[view.me.id] ?? [];
   const key = `${view.room.code}:${view.me.id}:${s.zone}:${s.nodeId}`;
@@ -283,7 +288,7 @@ export function ShopStall(props: PickProps) {
   const slots = stallSlots(opening, live);
   const rested = s.shopRested.includes(view.me.id);
   const greet = ui(`greet.${greetIndex(s.seed, s.nodeId ?? '', s.zone)}` as UiKey);
-  const cmd = (c: string) => onPick(`!${c}`);
+  const cmd = (c: string) => !readOnly && onPick(`!${c}`);
   const status = `${ui('gold')}: ${me?.gold ?? 0}G  ${ui('bag')}: ${me?.items.length ?? 0}/3`;
 
   if (mode === 'cli') {
@@ -304,7 +309,7 @@ export function ShopStall(props: PickProps) {
             rows={slots.flatMap(({ e, idx }, i) => {
               const why = idx ? blocked(e, me, rested) : null;
               const price = idx ? `${e.price}G` : ui('sold');
-              const cls = `trow ${idx && !why ? 'click' : 'off'} ${idx ? '' : 'sold'}`;
+              const cls = `trow ${idx && !why && !readOnly ? 'click' : 'off'} ${idx ? '' : 'sold'}`;
               const buy = () => idx && !why && cmd(`buy ${idx}`);
               return [
                 <span class={cls} onClick={buy} title={why ?? ''}>
@@ -322,18 +327,20 @@ export function ShopStall(props: PickProps) {
             })}
           />
         </div>
-        <div class="opt">
-          <span class={`click cyan optbtn ${rested ? 'off' : ''}`} onClick={() => !rested && cmd('rest')}>
-            [rest]
-          </span>
-          <span class="dim"> {ui('shopRest')}</span>
-          {'   '}
-          <span class="click cyan optbtn" onClick={() => cmd('leave')}>
-            [leave]
-          </span>
-          <span class="dim"> {ui('shopLeave')}</span>
-        </div>
-        <div class="dim small">{ui('buyHint')}</div>
+        {!readOnly && (
+          <div class="opt">
+            <span class={`click cyan optbtn ${rested ? 'off' : ''}`} onClick={() => !rested && cmd('rest')}>
+              [rest]
+            </span>
+            <span class="dim"> {ui('shopRest')}</span>
+            {'   '}
+            <span class="click cyan optbtn" onClick={() => cmd('leave')}>
+              [leave]
+            </span>
+            <span class="dim"> {ui('shopLeave')}</span>
+          </div>
+        )}
+        {!readOnly && <div class="dim small">{ui('buyHint')}</div>}
       </div>
     );
   }
@@ -362,7 +369,7 @@ export function ShopStall(props: PickProps) {
         {slots.map(({ e, idx }, i) => {
           const why = idx ? blocked(e, me, rested) : null;
           return (
-            <div class={`scard ${idx ? '' : 'sold'} ${why ? 'off' : ''}`} key={`${e.kind}:${e.id}:${i}`} title={why ?? ''} onClick={() => idx && !why && cmd(`buy ${idx}`)} role="button">
+            <div class={`scard ${idx ? '' : 'sold'} ${why ? 'off' : ''} ${readOnly ? 'ro' : ''}`} key={`${e.kind}:${e.id}:${i}`} title={why ?? ''} onClick={() => idx && !why && cmd(`buy ${idx}`)} role="button">
               {mode === 'art' ? (
                 <div class="simg">
                   <img src={rewardArt(e.kind)} alt="" draggable={false} />
@@ -384,14 +391,94 @@ export function ShopStall(props: PickProps) {
           );
         })}
       </div>
-      <div class="card-actions">
-        <span class={`cbtn ${rested ? 'off' : 'click'}`} onClick={() => !rested && cmd('rest')}>
-          {ui('shopRest')}
-        </span>
-        <span class="cbtn click" onClick={() => cmd('leave')}>
-          {ui('shopLeave')}
-        </span>
+      {!readOnly && (
+        <div class="card-actions">
+          <span class={`cbtn ${rested ? 'off' : 'click'}`} onClick={() => !rested && cmd('rest')}>
+            {ui('shopRest')}
+          </span>
+          <span class="cbtn click" onClick={() => cmd('leave')}>
+            {ui('shopLeave')}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- admin spectator: every hero's rewards / shop
+
+const SHOP_OPEN_RE = /^A traveling merchant sets up shop\./;
+const BOUGHT_RE = /^@(.+) bought \[(.+)\] for (\d+)G$/;
+
+/** What `name` bought at the current shop, read from the log (oldest first). */
+export function shopPurchases(s: RunState, name: string): { name: string; price: number }[] {
+  let start = -1;
+  for (let i = s.log.length - 1; i >= 0; i--) {
+    if (SHOP_OPEN_RE.test(s.log[i].text)) {
+      start = i;
+      break;
+    }
+  }
+  if (start < 0) return [];
+  const out: { name: string; price: number }[] = [];
+  for (const e of s.log.slice(start + 1)) {
+    const m = BOUGHT_RE.exec(e.text);
+    if (m && m[1] === name) out.push({ name: m[2], price: Number(m[3]) });
+  }
+  return out;
+}
+
+/** Per-hero status on the reward / shop screen: still choosing or done. */
+export function spectatorStatus(view: RoomView, s: RunState, pid: string): 'waiting' | 'done' {
+  if (view.submitted.includes(pid)) return 'done';
+  if (s.phase === 'reward' && (s.rewards[pid] ?? []).length === 0) return 'done';
+  return view.pending.includes(pid) ? 'waiting' : 'done';
+}
+
+/** Admin spectator: tabs per hero showing their reward cards or shop stock, read only. */
+export function SpectatorPhase(props: { view: RoomView; s: RunState; mode: PanelMode }) {
+  const { view, s, mode } = props;
+  const heroes = s.players.filter((p) => !p.left);
+  const [sel, setSel] = useState<string | null>(null);
+  const cur = heroes.find((p) => p.id === sel) ?? heroes[0];
+  if (!cur) return null;
+  const as: RoomView = { ...view, me: { ...view.me, id: cur.id } };
+  const st = spectatorStatus(view, s, cur.id);
+  const bought = s.phase === 'shop' ? shopPurchases(s, cur.name) : [];
+  return (
+    <div class="spec-phase">
+      <div class="spec-tabs">
+        {heroes.map((p) => {
+          const ps = spectatorStatus(view, s, p.id);
+          return (
+            <span key={p.id} class={`tb spec-tab ${p.id === cur.id ? 'on' : ''}`} onClick={() => setSel(p.id)}>
+              @{p.name} <span class={ps === 'done' ? 'green' : 'yellow'}>[{ui(ps === 'done' ? 'specDone' : 'specWaiting')}]</span>
+              {s.phase === 'shop' && <span class="dim"> {p.gold}G</span>}
+            </span>
+          );
+        })}
+        <span class="dim small"> {ui('readOnly')}</span>
       </div>
+      {s.phase === 'reward' ? (
+        <>
+          {st === 'done' && (
+            <div class="ph">
+              [ {tr('REWARD')} ] <span class="green">@{cur.name}: {ui('specPicked')}</span>
+            </div>
+          )}
+          {(s.rewards[cur.id] ?? []).length > 0 && <RewardCards view={as} s={s} mode={mode} onPick={() => {}} readOnly />}
+        </>
+      ) : (
+        <>
+          <ShopStall view={as} s={s} mode={mode} onPick={() => {}} readOnly />
+          <div class="spec-bought">
+            <span class="dim">{ui('specBought', { name: '@' + cur.name })}: </span>
+            {bought.length ? bought.map((b) => `${tr(b.name)} (${b.price}G)`).join(', ') : <span class="dim">{ui('specNone')}</span>}
+            {s.shopRested.includes(cur.id) && <span class="green"> [{ui('specRested')}]</span>}
+            {st === 'done' && <span class="green"> [{ui('specLeft')}]</span>}
+          </div>
+        </>
+      )}
     </div>
   );
 }
